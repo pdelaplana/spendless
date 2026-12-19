@@ -160,7 +160,7 @@ The six tools, the server instructions and the tool rate limit.
   - Create `src/tools/errors.ts`: `class ToolMessage extends Error`, and `toToolResult(fn)` that turns a `ToolMessage` into a tool result with `isError: true`.
   - Tests: two open periods give the one with the newest `startAt`. No open period gives `period: null`. `onboardingCompleted: false` throws the setup message. ` default wallet` resolves to "Default Wallet". An unknown name throws with the names `Default Wallet, Fun`. The balance of expenses 10 and 2.5 is 12.5.
 
-- [ ] Task 2.2: `add_expense`.
+- [x] Task 2.2: `add_expense`. 00acb1d
   - Create `src/data/spending.ts`: `buildSpendDoc(ctx, wallet, input: ExpenseInput, now: Date): SpendDoc`, `saveSpend(uid, doc): Promise<SavedExpense>`, `toExpense(id, doc, walletNames): Expense`.
   - `SpendDoc` has the fields of `mapToFirestore` in `spendUtils.ts`.
     - `accountId` (the `uid`), `periodId`, `walletId`, `date`, `category`, `amount`, `description`.
@@ -174,7 +174,7 @@ The six tools, the server instructions and the tool rate limit.
   - The result is `{ expense, wallet: { name, limit, spent, available }, moodMissing }`. If the input has no `mood`, `moodMissing` is `true`.
   - Tests: the saved document equals the `mapToFirestore` shape for a full input. `12.345` is saved as `12.35`. `2026-12-03` is saved as `2026-12-03T12:00:00Z`. A 2-character description is refused. A fourth tag is refused. An unknown wallet saves nothing. With the `mood` value `stressed`, `moodMissing` is `false`. The wallet balance in the result includes the new amount.
 
-- [ ] Task 2.3: `add_expenses`.
+- [x] Task 2.3: `add_expenses`. 00acb1d
   - Create `src/tools/addExpenses.ts`: `registerAddExpenses(server, uid)`. Input: `{ expenses: ExpenseInput[] }`, 1 to 100 items, and each item needs `date`.
   - Each valid line is saved to the current period with `buildSpendDoc`, in one Firestore batch. A line that fails goes to `skipped` with `{ index, reason }`, and the other lines are still saved.
   - For a plan that is not `premium`, a line dated before `historyStart` is skipped with the reason `Older than 30 days. Older history needs premium.`
