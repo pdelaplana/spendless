@@ -6,7 +6,7 @@ const walletList = (wallets: Wallet[]) => wallets.map((wallet) => wallet.name).j
 
 export function resolveWallet(ctx: UserContext, name?: string): Wallet {
   if (!ctx.period) {
-    throw new ToolMessage('Start a spending period in the Spendless app first.');
+    throw new ToolMessage('Start a period in the Spendless app first.');
   }
   const wanted = name?.trim();
   if (!wanted) {
@@ -14,13 +14,18 @@ export function resolveWallet(ctx: UserContext, name?: string): Wallet {
     if (fallback) return fallback;
     throw new ToolMessage(`No default wallet. Wallets: ${walletList(ctx.wallets)}`);
   }
-  const match = ctx.wallets.find(
+  const exact = ctx.wallets.find((wallet) => wallet.name.trim() === wanted);
+  if (exact) return exact;
+  const loose = ctx.wallets.filter(
     (wallet) => wallet.name.trim().toLowerCase() === wanted.toLowerCase(),
   );
-  if (!match) {
+  if (loose.length > 1) {
+    throw new ToolMessage(`More than one wallet matches "${wanted}": ${walletList(loose)}`);
+  }
+  if (!loose[0]) {
     throw new ToolMessage(`No wallet named "${wanted}". Wallets: ${walletList(ctx.wallets)}`);
   }
-  return match;
+  return loose[0];
 }
 
 export async function recomputeWalletBalance(
@@ -33,7 +38,7 @@ export async function recomputeWalletBalance(
     .where('periodId', '==', periodId)
     .where('walletId', '==', walletId)
     .get();
-  const total = spending.docs.reduce((sum, doc) => sum + Number(doc.data().amount), 0);
+  const total = spending.docs.reduce((sum, doc) => sum + (Number(doc.data().amount) || 0), 0);
   const currentBalance = Math.round(total * 100) / 100;
 
   const walletRef = db.collection(`accounts/${uid}/periods/${periodId}/wallets`).doc(walletId);

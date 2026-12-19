@@ -52,6 +52,19 @@ describe('resolveWallet', () => {
     expect(resolveWallet(context(wallets), 'FUN ').id).toBe('w2');
   });
 
+  it('prefers an exact trimmed name over a case-insensitive match', () => {
+    const both = [wallet('w1', 'fun', true), wallet('w2', 'Fun')];
+    expect(resolveWallet(context(both), ' Fun ').id).toBe('w2');
+    expect(resolveWallet(context(both), 'fun').id).toBe('w1');
+  });
+
+  it('throws listing the names when several match only without case', () => {
+    const both = [wallet('w1', 'Fun', true), wallet('w2', 'fun')];
+    expect(() => resolveWallet(context(both), 'FUN')).toThrow(
+      new ToolMessage('More than one wallet matches "FUN": Fun, fun'),
+    );
+  });
+
   it('throws with the wallet names for an unknown name', () => {
     expect(() => resolveWallet(context(wallets), ' Savings ')).toThrow(
       new ToolMessage('No wallet named "Savings". Wallets: Default Wallet, Fun'),
@@ -66,7 +79,7 @@ describe('resolveWallet', () => {
 
   it('throws the period message when there is no period', () => {
     expect(() => resolveWallet(context([], false))).toThrow(
-      new ToolMessage('Start a spending period in the Spendless app first.'),
+      new ToolMessage('Start a period in the Spendless app first.'),
     );
   });
 });
@@ -116,6 +129,13 @@ describe('recomputeWalletBalance', () => {
     spend('s1', 'p1', 'w1', 0.1);
     spend('s2', 'p1', 'w1', 0.2);
     expect((await recomputeWalletBalance('u1', 'p1', 'w1')).currentBalance).toBe(0.3);
+  });
+
+  it('treats a missing or non-numeric amount as zero', async () => {
+    spend('s1', 'p1', 'w1', 4);
+    db.table('accounts/u1/spending').set('s2', { periodId: 'p1', walletId: 'w1' });
+    db.table('accounts/u1/spending').set('s3', { periodId: 'p1', walletId: 'w1', amount: 'x' });
+    expect((await recomputeWalletBalance('u1', 'p1', 'w1')).currentBalance).toBe(4);
   });
 
   it('gives zero when there are no expenses', async () => {
