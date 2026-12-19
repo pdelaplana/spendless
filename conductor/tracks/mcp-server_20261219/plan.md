@@ -227,7 +227,7 @@ The settings page, disconnect, account deletion cleanup and text.
 
 ### Tasks
 
-- [ ] Task 3.1: Connection callables.
+- [x] Task 3.1: Connection callables. 2499cab
   - Modify `apps/cloud-functions/mcp/src/oauth/callables.ts`: add `mcpListConnections()` that returns `{ connections: [{ id, clientName, createdAt, lastUsedAt }] }` with ISO dates, and `mcpRevokeConnection({ connectionId })` that returns `{ success: true }`.
   - If the connection has a different `uid`, `mcpRevokeConnection` throws `not-found`.
   - Export the two functions from `src/index.ts`.
