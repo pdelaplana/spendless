@@ -208,7 +208,7 @@ The six tools, the server instructions and the tool rate limit.
   - No open period returns `period: null` with `pastPeriods` and the start message.
   - Tests: expenses 100 (past) and 40 (future) with `targetSpend` 1000 give `spent` 100, `scheduled` 40, `left` 860. A free user expense dated 40 days ago is not in `spent`. `pastPeriods` has 5 entries for 7 older periods, newest first. A past period with wallet limits 300 and 200 has `budget` 500.
 
-- [ ] Task 2.7: Server instructions, registration and the tool rate limit.
+- [x] Task 2.7: Server instructions, registration and the tool rate limit. f6fd151
   - Create `src/tools/instructions.ts`: `export const SERVER_INSTRUCTIONS: string`. It carries these rules from the spec: how to pick a category, automatic tagging, the receipt rule, the one mood question, the six reconciliation steps and the "More rules" list. It tells the assistant to send the local date of the user.
   - Modify `src/tools/server.ts`: remove `whoami`. Register the six tools. Pass `instructions: SERVER_INSTRUCTIONS` to `McpServer`. Wrap each handler with `toToolResult`.
   - Before each tool runs, call `allow('tools:' + uid, 120, 3600)`. A refused call returns `ToolMessage('Too many requests. Try again later.')`.
