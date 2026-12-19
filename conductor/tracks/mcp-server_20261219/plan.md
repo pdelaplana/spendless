@@ -150,7 +150,7 @@ The six tools, the server instructions and the tool rate limit.
 
 ### Tasks
 
-- [ ] Task 2.1: User context and wallets.
+- [x] Task 2.1: User context and wallets. 5eb630b
   - Create `src/data/context.ts`: `loadContext(uid: string): Promise<UserContext>`.
   - Type: `UserContext = { uid, currency, plan: 'essentials' | 'premium', historyStart: Date | null, period: Period | null, wallets: Wallet[] }`.
   - The period is the app rule: `closedAt == null`, `orderBy('startAt', 'desc')`, `limit(1)`. `historyStart` is 30 days ago for a plan that is not `premium`.
