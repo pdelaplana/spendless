@@ -105,14 +105,14 @@ The authorization server, token storage, the approval page, and an MCP endpoint 
     - `mcpDecideAuthorization({ requestId, approve })` returns `{ redirectUrl }`. For approve, the URL has `code` and `state`. For deny, it deletes the request and the URL has `error=access_denied` and `state`.
   - Tests: no auth throws `unauthenticated`. Approve returns a URL on the registered redirect address with a code that `exchangeAuthCode` accepts for that `uid`. A second approve of the same request throws `not-found`. Deny returns `error=access_denied`.
 
-- [ ] Task 1.7: MCP endpoint with a test tool.
+- [x] Task 1.7: MCP endpoint with a test tool. 8ec6392
   - Create `src/oauth/verifier.ts`: `verifyAccessToken(token: string): Promise<AuthInfo>`. It uses `lookupAccessToken`. It returns `{ token, clientId, scopes: ['spendless'], expiresAt, resource: resourceUrl(), extra: { uid, connectionId } }`. It throws the SDK invalid token error for `null`.
   - Create `src/tools/server.ts`: `buildServer: McpServerFactory`. It reads `ctx.authInfo.extra.uid`. In this task it registers one tool, `whoami`, that returns the display name of the Firebase user.
   - Create `src/app.ts`: `createApp(): express.Express`. Use `createMcpExpressApp`, mount `oauthRouter()`, mount `mcpAuthMetadataRouter` for the protected resource metadata, and mount `app.all('/mcp', auth, handler)`. Build `auth` with `requireBearerAuth({ verifier, requiredScopes: ['spendless'], resourceMetadataUrl: getOAuthProtectedResourceMetadataUrl(resourceUrl()), expectedResource: resourceUrl() })`. Build `handler` with `toNodeHandler(createMcpHandler(buildServer))`.
   - Create `src/index.ts`: `export const mcp = onRequest({ region: 'us-central1' }, createApp())`, and export the callables.
   - Tests with `supertest`: `POST /mcp` with no token gives 401 and a `WWW-Authenticate` header with `resource_metadata`. `GET /.well-known/oauth-protected-resource/mcp` names `MCP_PUBLIC_URL` as the authorization server. A valid token lists the tool `whoami`. A token of a revoked connection gives 401.
 
-- [ ] Task 1.8: Approval page in the PWA.
+- [x] Task 1.8: Approval page in the PWA. b2bdfa0
   - Modify `apps/mobile-pwa/src/routes/routes.constants.ts`: add `CONNECT_AUTHORIZE: '/connect/authorize'`.
   - Create `apps/mobile-pwa/src/routes/postSignInRedirect.ts`: `savePostSignInRedirect(path: string): void` and `takePostSignInRedirect(): string | null`, with the `sessionStorage` key `postSignInRedirect`. Accept only paths that start with `/connect/authorize`.
   - Modify `ProtectedRoute.tsx`: before the redirect of a signed-out user, call `savePostSignInRedirect` with the current path and query.
