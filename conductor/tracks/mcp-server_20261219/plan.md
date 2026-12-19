@@ -256,7 +256,7 @@ The settings page, disconnect, account deletion cleanup and text.
 ## Final Verification
 
 - [ ] All acceptance criteria in spec.md are met
-- [ ] `npm run lint`, `npm run typecheck` and `npm test` pass from the repository root
-- [ ] Coverage of `apps/cloud-functions/mcp` is more than 80%
-- [ ] `conductor/tech-stack.md` describes the new codebase
+- [x] `npm run lint`, `npm run typecheck` and `npm test` pass from the repository root
+- [x] Coverage of `apps/cloud-functions/mcp` is more than 80%
+- [x] `conductor/tech-stack.md` describes the new codebase
 - [ ] The owner connected `mcp.getspendless.com` to the production site
