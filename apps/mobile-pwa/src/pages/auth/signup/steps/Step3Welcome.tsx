@@ -1,7 +1,9 @@
 import { ActionButton } from '@/components/shared';
+import { peekPostSignInRedirect, takePostSignInRedirect } from '@/routes/postSignInRedirect';
 import { ROUTES } from '@/routes/routes.constants';
 import { IonItem, IonLabel, IonList, IonText } from '@ionic/react';
 import type React from 'react';
+import { useEffect, useState } from 'react';
 import styled from 'styled-components';
 
 const Container = styled.div`
@@ -28,6 +30,12 @@ interface Step3WelcomeProps {
 }
 
 export const Step3Welcome: React.FC<Step3WelcomeProps> = ({ name }) => {
+  const [getStartedLink] = useState(() => peekPostSignInRedirect() ?? ROUTES.SPENDING);
+
+  useEffect(() => {
+    takePostSignInRedirect();
+  }, []);
+
   return (
     <Container>
       <Title>Welcome to Spendless</Title>
@@ -46,7 +54,7 @@ export const Step3Welcome: React.FC<Step3WelcomeProps> = ({ name }) => {
               size='large'
               label='Get Started'
               expand='block'
-              routerLink={ROUTES.SPENDING}
+              routerLink={getStartedLink}
               className='ion-padding-top ion-padding-bottom'
               isLoading={false}
               isDisabled={false}

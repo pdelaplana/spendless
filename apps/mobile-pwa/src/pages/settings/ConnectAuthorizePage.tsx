@@ -8,15 +8,17 @@ import { ROUTES } from '@/routes/routes.constants';
 import { designSystem } from '@/theme/designSystem';
 import { IonButton, IonCard, IonCardContent, IonCardHeader, IonCardTitle } from '@ionic/react';
 import type React from 'react';
+import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useLocation } from 'react-router-dom';
 import styled from 'styled-components';
+import { isFramed } from './isFramed';
 
 export const browserNavigation = {
   assign: (url: string) => window.location.assign(url),
 };
 
-const Heading = styled.h1`
+const Heading = styled.h2`
   font-size: ${designSystem.typography.fontSize['2xl']};
   font-weight: ${designSystem.typography.fontWeight.bold};
   color: ${designSystem.colors.textPrimary};
@@ -49,24 +51,32 @@ const isNotFound = (error: unknown): boolean =>
 const ConnectAuthorizePage: React.FC = () => {
   const { t } = useTranslation();
   const { search } = useLocation();
-  const requestId = new URLSearchParams(search).get('request') || undefined;
+  const [framed] = useState(isFramed);
+  const [decided, setDecided] = useState(false);
+  const requestId = framed ? undefined : new URLSearchParams(search).get('request') || undefined;
 
   const request = useMcpAuthorizationRequest(requestId);
   const decide = useMcpDecideAuthorization();
 
   const handleDecision = async (approve: boolean) => {
-    if (!requestId) {
+    if (!requestId || decided) {
       return;
     }
+    setDecided(true);
     try {
       const { redirectUrl } = await decide.mutateAsync({ requestId, approve });
       browserNavigation.assign(redirectUrl);
     } catch {
+      setDecided(false);
       // surfaced through decide.isError; the hook already logs it
     }
   };
 
   const renderBody = () => {
+    if (framed) {
+      return <Notice>{t('connectAssistant.errorBody')}</Notice>;
+    }
+
     if (!requestId || (request.isError && isNotFound(request.error))) {
       return (
         <Expired
@@ -117,7 +127,7 @@ const ConnectAuthorizePage: React.FC = () => {
         <IonButton
           expand='block'
           className='ion-margin'
-          disabled={decide.isPending}
+          disabled={decided || decide.isPending}
           onClick={() => handleDecision(true)}
         >
           {t('connectAssistant.approve')}
@@ -126,7 +136,7 @@ const ConnectAuthorizePage: React.FC = () => {
           expand='block'
           fill='outline'
           className='ion-margin'
-          disabled={decide.isPending}
+          disabled={decided || decide.isPending}
           onClick={() => handleDecision(false)}
         >
           {t('connectAssistant.deny')}

@@ -36,26 +36,11 @@ import { IonIcon, IonLabel, IonRouterOutlet, IonTabBar, IonTabButton, IonTabs } 
 import { IonReactRouter } from '@ionic/react-router';
 import { ellipsisHorizontalOutline, homeOutline, peopleOutline } from 'ionicons/icons';
 import type React from 'react';
-import { useEffect, useRef, useState } from 'react';
-import { Redirect, Route, Switch, useHistory } from 'react-router';
+import { useState } from 'react';
+import { Redirect, Route, Switch } from 'react-router';
 import ProtectedRoute from './ProtectedRoute';
-import { takePostSignInRedirect } from './postSignInRedirect';
+import SignedInRedirect from './SignedInRedirect';
 import { ROUTES } from './routes.constants';
-
-const SignedInRedirect: React.FC<{ to: string }> = ({ to }) => {
-  const history = useHistory();
-  const handled = useRef(false);
-
-  useEffect(() => {
-    if (handled.current) {
-      return;
-    }
-    handled.current = true;
-    history.replace(takePostSignInRedirect() ?? to);
-  }, [history, to]);
-
-  return null;
-};
 
 const ProfileRoutes: React.FC = () => {
   return (
@@ -185,7 +170,7 @@ const AppRoutes: React.FC = () => {
             path={ROUTES.ROOT}
             render={() => {
               return isAuthenticated ? (
-                <SignedInRedirect to={ROUTES.SPENDING} />
+                <SignedInRedirect key={ROUTES.SPENDING} to={ROUTES.SPENDING} />
               ) : (
                 <Redirect to={ROUTES.START} />
               );
@@ -197,21 +182,33 @@ const AppRoutes: React.FC = () => {
           <Route
             path={ROUTES.START}
             render={() => {
-              return !isAuthenticated ? <StartPage /> : <SignedInRedirect to={ROUTES.SPENDING} />;
+              return !isAuthenticated ? (
+                <StartPage />
+              ) : (
+                <SignedInRedirect key={ROUTES.SPENDING} to={ROUTES.SPENDING} />
+              );
             }}
             exact={true}
           />
           <Route
             path={ROUTES.SIGNIN}
             render={() => {
-              return !isAuthenticated ? <SigninPage /> : <SignedInRedirect to={ROUTES.ROOT} />;
+              return !isAuthenticated ? (
+                <SigninPage />
+              ) : (
+                <SignedInRedirect key={ROUTES.ROOT} to={ROUTES.ROOT} />
+              );
             }}
             exact={true}
           />
           <Route
             path={ROUTES.SIGNUP}
             render={() => {
-              return !isAuthenticated ? <SignupPage /> : <SignedInRedirect to={ROUTES.ROOT} />;
+              return !isAuthenticated ? (
+                <SignupPage />
+              ) : (
+                <SignedInRedirect key={ROUTES.ROOT} to={ROUTES.ROOT} />
+              );
             }}
             exact={true}
           />
@@ -221,7 +218,7 @@ const AppRoutes: React.FC = () => {
               return !isAuthenticated ? (
                 <ForgotPasswordPage />
               ) : (
-                <SignedInRedirect to={ROUTES.ROOT} />
+                <SignedInRedirect key={ROUTES.ROOT} to={ROUTES.ROOT} />
               );
             }}
             exact={true}
@@ -232,7 +229,7 @@ const AppRoutes: React.FC = () => {
               return !isAuthenticated ? (
                 <ResetPasswordPage />
               ) : (
-                <SignedInRedirect to={ROUTES.ROOT} />
+                <SignedInRedirect key={ROUTES.ROOT} to={ROUTES.ROOT} />
               );
             }}
             exact={true}
@@ -280,7 +277,7 @@ const AppRoutes: React.FC = () => {
           </ProtectedRoute>
 
           <Route path={ROUTES.ROOT} exact={true}>
-            <SignedInRedirect to={ROUTES.SPENDING} />
+            <SignedInRedirect key={ROUTES.SPENDING} to={ROUTES.SPENDING} />
           </Route>
 
           {/* Catch all - redirect to appropriate route */}
@@ -288,7 +285,7 @@ const AppRoutes: React.FC = () => {
             path={ROUTES.NOT_FOUND}
             render={() => {
               return isAuthenticated ? (
-                <SignedInRedirect to={ROUTES.SPENDING} />
+                <SignedInRedirect key={ROUTES.SPENDING} to={ROUTES.SPENDING} />
               ) : (
                 <Redirect to={ROUTES.START} />
               );

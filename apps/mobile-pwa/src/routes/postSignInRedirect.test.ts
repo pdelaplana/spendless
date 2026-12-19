@@ -1,5 +1,9 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { savePostSignInRedirect, takePostSignInRedirect } from './postSignInRedirect';
+import {
+  peekPostSignInRedirect,
+  savePostSignInRedirect,
+  takePostSignInRedirect,
+} from './postSignInRedirect';
 
 describe('postSignInRedirect', () => {
   beforeEach(() => {
@@ -32,5 +36,40 @@ describe('postSignInRedirect', () => {
     sessionStorage.setItem('postSignInRedirect', '//evil.example');
 
     expect(takePostSignInRedirect()).toBeNull();
+  });
+
+  it('accepts the bare path and the path with a query', () => {
+    savePostSignInRedirect('/connect/authorize');
+    expect(takePostSignInRedirect()).toBe('/connect/authorize');
+
+    savePostSignInRedirect('/connect/authorize?request=abc');
+    expect(takePostSignInRedirect()).toBe('/connect/authorize?request=abc');
+  });
+
+  it.each([
+    '/connect/authorizeEVIL',
+    '/connect/authorize/../../x',
+    '/connect/authorize%2f..',
+    '/connect/authorize%2F',
+    '/connect/authorize%5cx',
+    '/connect/authorize%5Cx',
+    '/connect/authorize\\x',
+    '/connect/authorize?request=a#frag',
+    '/connect/authorize?request=a\nb',
+    '/connect/authorize/extra',
+    `/connect/authorize?request=${'a'.repeat(600)}`,
+  ])('rejects %s on save and on take', (value) => {
+    savePostSignInRedirect(value);
+    expect(sessionStorage.getItem('postSignInRedirect')).toBeNull();
+
+    sessionStorage.setItem('postSignInRedirect', value);
+    expect(takePostSignInRedirect()).toBeNull();
+  });
+
+  it('peek reads without removing', () => {
+    savePostSignInRedirect('/connect/authorize?request=abc');
+
+    expect(peekPostSignInRedirect()).toBe('/connect/authorize?request=abc');
+    expect(takePostSignInRedirect()).toBe('/connect/authorize?request=abc');
   });
 });

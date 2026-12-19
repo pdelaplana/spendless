@@ -3,6 +3,9 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import ConnectAuthorizePage, { browserNavigation } from './ConnectAuthorizePage';
+import { isFramed } from './isFramed';
+
+vi.mock('./isFramed', () => ({ isFramed: vi.fn(() => false) }));
 
 const mockUseRequest = vi.fn();
 const mockMutateAsync = vi.fn();
@@ -60,6 +63,7 @@ const found = {
 describe('ConnectAuthorizePage', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.mocked(isFramed).mockReturnValue(false);
     mockDecidePending = false;
     mockUseRequest.mockReturnValue(found);
   });
@@ -176,5 +180,38 @@ describe('ConnectAuthorizePage', () => {
     expect(screen.queryByText('Approve')).not.toBeInTheDocument();
     fireEvent.click(screen.getByText('Try again'));
     expect(mockRefetch).toHaveBeenCalled();
+  });
+
+  it('ignores a second click while a decision is being made', async () => {
+    vi.spyOn(browserNavigation, 'assign').mockImplementation(() => {});
+    mockMutateAsync.mockResolvedValue({ redirectUrl: 'https://claude.ai/cb?code=1' });
+    renderPage();
+
+    fireEvent.click(screen.getByText('Approve'));
+    fireEvent.click(screen.getByText('Approve'));
+
+    await waitFor(() => expect(mockMutateAsync).toHaveBeenCalledTimes(1));
+  });
+
+  it('allows another try after the decision fails', async () => {
+    mockMutateAsync.mockRejectedValueOnce(new Error('boom'));
+    renderPage();
+
+    fireEvent.click(screen.getByText('Approve'));
+    await waitFor(() => expect(mockMutateAsync).toHaveBeenCalledTimes(1));
+    await waitFor(() =>
+      expect(screen.getByText('Approve').closest('ion-button')).toHaveProperty('disabled', false),
+    );
+  });
+
+  it('shows no buttons and skips the request when framed', () => {
+    vi.mocked(isFramed).mockReturnValue(true);
+
+    renderPage();
+
+    expect(mockUseRequest).toHaveBeenCalledWith(undefined);
+    expect(screen.queryByText('Approve')).not.toBeInTheDocument();
+    expect(screen.queryByText('Deny')).not.toBeInTheDocument();
+    expect(screen.getByText('Something went wrong. Try again.')).toBeInTheDocument();
   });
 });
