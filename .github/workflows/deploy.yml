@@ -105,6 +105,7 @@ jobs:
           VITE_STRIPE_PUBLISHABLE_KEY: ${{ secrets.STRIPE_PUBLISHABLE_KEY }}
           VITE_STRIPE_PRICE_ID_MONTHLY: ${{ secrets.STRIPE_PRICE_ID_MONTHLY }}
           VITE_STRIPE_PRICE_ID_ANNUAL: ${{ secrets.STRIPE_PRICE_ID_ANNUAL }}
+          VITE_MCP_URL: ${{ vars.VITE_MCP_URL }}
         run: npm run build
 
       - name: Upload PWA Build Artifacts
@@ -119,6 +120,13 @@ jobs:
         with:
           name: functions-lib
           path: apps/cloud-functions/functions/lib/
+          retention-days: 1
+
+      - name: Upload MCP Build Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: mcp-lib
+          path: apps/cloud-functions/mcp/lib/
           retention-days: 1
 
   deploy:
@@ -161,6 +169,12 @@ jobs:
           name: functions-lib
           path: apps/cloud-functions/functions/lib
 
+      - name: Download MCP Build Artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: mcp-lib
+          path: apps/cloud-functions/mcp/lib
+
       - name: Install Firebase CLI
         run: npm install --no-save firebase-tools
 
@@ -172,8 +186,8 @@ jobs:
       - name: Deploy Firestore Configuration
         run: npx firebase-tools deploy --only firestore:indexes,firestore:rules --project ${{ secrets.FIREBASE_PROJECT_ID }} --non-interactive
 
-      - name: Deploy Hosting (PWA only) to Firebase
-        run: npx firebase deploy --only hosting:pwa --project ${{ secrets.FIREBASE_PROJECT_ID }} --non-interactive
+      - name: Deploy Hosting (PWA and MCP) to Firebase
+        run: npx firebase deploy --only hosting:pwa,hosting:mcp --project ${{ secrets.FIREBASE_PROJECT_ID }} --non-interactive
 
       - name: Create Functions Environment Config
         run: |
@@ -187,6 +201,14 @@ jobs:
           echo "PROJECT_ID=${{ secrets.FIREBASE_PROJECT_ID }}" >> apps/cloud-functions/functions/.env
           echo "STRIPE_PRICE_ID_MONTHLY=${{ secrets.STRIPE_PRICE_ID_MONTHLY }}" >> apps/cloud-functions/functions/.env
           echo "STRIPE_PRICE_ID_ANNUAL=${{ secrets.STRIPE_PRICE_ID_ANNUAL }}" >> apps/cloud-functions/functions/.env
+
+      - name: Create MCP Functions Environment Config
+        run: |
+          echo "MCP_PUBLIC_URL=${{ vars.MCP_PUBLIC_URL }}" > apps/cloud-functions/mcp/.env
+          echo "APP_URL=${{ vars.APP_URL }}" >> apps/cloud-functions/mcp/.env
+          echo "SENTRY_DSN=${{ secrets.SENTRY_DSN }}" >> apps/cloud-functions/mcp/.env
+          echo "ENVIRONMENT=${{ env.ENVIRONMENT }}" >> apps/cloud-functions/mcp/.env
+          echo "TRUST_PROXY_HOPS=${{ vars.TRUST_PROXY_HOPS || '2' }}" >> apps/cloud-functions/mcp/.env
 
       - name: Create Firebase service account file for Admin SDK
         run: |

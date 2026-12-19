@@ -133,7 +133,13 @@ The authorization server, token storage, the approval page, and an MCP endpoint 
 
 ### Verification
 
+- Owner: create the two Hosting sites, `spendless-dev-mcp` in the dev project and `spendless-mcp` in production.
+- Owner: in each GitHub environment, set the variables `MCP_PUBLIC_URL`, `APP_URL` and `VITE_MCP_URL`.
+- Owner: connect `mcp.getspendless.com` to the production site.
 - Owner, in the dev project: `curl https://spendless-dev-mcp.web.app/.well-known/oauth-protected-resource/mcp` returns JSON, not HTML.
+- Owner, after the dev deploy: make sure that the per-address limit sees the real client address. The `TRUST_PROXY_HOPS` value (default 2) must match the number of proxies in front of the function. If it differs, set the GitHub variable `TRUST_PROXY_HOPS`.
+- Owner: make sure that a request through the public host reaches `/mcp`, because the SDK host check is disabled.
+- Owner: make sure that the approval page cannot load inside a frame.
 - Owner: add `https://spendless-dev-mcp.web.app/mcp` as a custom connector in Claude. Sign in, approve, and call `whoami`. Claude shows the name of the user.
 
 ## Phase 2: Tools

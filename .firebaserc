@@ -11,6 +11,9 @@
         ],
         "website": [
           "spendless-dev-landing"
+        ],
+        "mcp": [
+          "spendless-dev-mcp"
         ]
       }
     },
@@ -21,6 +24,9 @@
         ],
         "website": [
           "spendless-landing-page"
+        ],
+        "mcp": [
+          "spendless-mcp"
         ]
       }
     }
