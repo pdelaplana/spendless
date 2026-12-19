@@ -128,14 +128,14 @@ The authorization server, token storage, the approval page, and an MCP endpoint 
   - Modify `.firebaserc`: add the target `mcp` with the site `spendless-dev-mcp` for the dev project and `spendless-mcp` for production.
   - Modify `.github/workflows/deploy.yml`. Upload and download a second artifact, `mcp-lib`, at `apps/cloud-functions/mcp/lib`. Write `apps/cloud-functions/mcp/.env` with `MCP_PUBLIC_URL`, `APP_URL`, `SENTRY_DSN` and `ENVIRONMENT`. Keep the Hosting step as `--only hosting:pwa`. Add the step `Deploy MCP Hosting` with `--only hosting:mcp` after the functions deploy step. Add `VITE_MCP_URL` to the build step.
   - `MCP_PUBLIC_URL`, `APP_URL` and `VITE_MCP_URL` come from GitHub environment variables (`vars`).
-  - Owner steps, to list in the phase verification: create the two Hosting sites, set the three variables in each GitHub environment, and connect `mcp.getspendless.com` to the production site.
+  - Owner steps, to list in the phase verification: create the two Hosting sites, set `MCP_PUBLIC_URL` (with no trailing slash) and `APP_URL` in each GitHub environment, and connect `mcp.getspendless.com` to the production site.
   - Make sure that `npm run lint`, `npm run typecheck`, `npm test` and `npm run build` pass from the repository root.
 
 ### Verification
 
 - Owner: before the first merge to `development`, make sure that the two Hosting sites and the GitHub variables exist, because the deploy fails without them.
 - Owner: create the two Hosting sites, `spendless-dev-mcp` in the dev project and `spendless-mcp` in production.
-- Owner: in each GitHub environment, set the variables `MCP_PUBLIC_URL`, `APP_URL` and `VITE_MCP_URL`.
+- Owner: in each GitHub environment, set the variables `MCP_PUBLIC_URL` and `APP_URL`. Write `MCP_PUBLIC_URL` with no trailing slash. The build sets `VITE_MCP_URL` from `MCP_PUBLIC_URL`, so do not set `VITE_MCP_URL`.
 - Owner: connect `mcp.getspendless.com` to the production site.
 - Owner, in the dev project: `curl https://spendless-dev-mcp.web.app/.well-known/oauth-protected-resource/mcp` returns JSON, not HTML.
 - Owner, after the dev deploy: make sure that the per-address limit sees the real client address. The `TRUST_PROXY_HOPS` value (default 2) must match the number of proxies in front of the function. If it differs, set the GitHub variable `TRUST_PROXY_HOPS`.
