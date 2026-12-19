@@ -21,39 +21,32 @@ function lazy(build: () => express.RequestHandler): express.RequestHandler {
   };
 }
 
-const sdkHandler = (handler: unknown) => handler as express.RequestHandler;
-
 const metadataRouter = lazy(() => {
   const issuer = publicUrl();
-  return sdkHandler(
-    mcpAuthMetadataRouter({
-      oauthMetadata: {
-        issuer,
-        authorization_endpoint: `${issuer}/oauth/authorize`,
-        token_endpoint: `${issuer}/oauth/token`,
-        response_types_supported: ['code'],
-      },
-      resourceServerUrl: resourceUrl(),
-      scopesSupported: [SCOPE],
-    }),
-  );
+  return mcpAuthMetadataRouter({
+    oauthMetadata: {
+      issuer,
+      authorization_endpoint: `${issuer}/oauth/authorize`,
+      token_endpoint: `${issuer}/oauth/token`,
+      response_types_supported: ['code'],
+    },
+    resourceServerUrl: resourceUrl(),
+    scopesSupported: [SCOPE],
+  });
 });
 
 const bearerAuth = lazy(() =>
-  sdkHandler(
-    requireBearerAuth({
-      verifier: { verifyAccessToken },
-      requiredScopes: [SCOPE],
-      resourceMetadataUrl: getOAuthProtectedResourceMetadataUrl(resourceUrl()),
-      expectedResource: resourceUrl(),
-    }),
-  ),
+  requireBearerAuth({
+    verifier: { verifyAccessToken },
+    requiredScopes: [SCOPE],
+    resourceMetadataUrl: getOAuthProtectedResourceMetadataUrl(resourceUrl()),
+    expectedResource: resourceUrl(),
+  }),
 );
 
 // host 0.0.0.0 disables the SDK Host-header check: behind Firebase Hosting the Host header is not the public host, and every /mcp call needs a bearer token anyway.
-// The SDK's .d.ts resolve the hoisted express 4 types, so its values are cast to this package's express 5 types.
 export function createApp(): express.Express {
-  const app = createMcpExpressApp({ host: '0.0.0.0' }) as unknown as express.Express;
+  const app = createMcpExpressApp({ host: '0.0.0.0' });
   app.set('trust proxy', (_address: string, hop: number) => hop < trustProxyHops());
   app.use(oauthRouter());
   // Must stay after oauthRouter(): the SDK router also serves /.well-known/oauth-authorization-server and would shadow ours.
