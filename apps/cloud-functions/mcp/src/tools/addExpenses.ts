@@ -1,11 +1,12 @@
 import type { McpServer } from '@modelcontextprotocol/server';
+import * as Sentry from '@sentry/node';
 import { z } from 'zod';
-import { loadContext } from '../data/context.js';
+import { type Wallet, loadContext } from '../data/context.js';
 import { type SpendDoc, buildSpendDoc, toExpense } from '../data/spending.js';
-import { recomputeWalletBalance, resolveWallet } from '../data/wallets.js';
+import { recomputeWalletBalance, resolveWallet, walletSummary } from '../data/wallets.js';
 import { db } from '../firebase.js';
 import { ToolMessage, toToolResult } from './errors.js';
-import { CATEGORIES, MOODS, expenseInput, roundMoney } from './schemas.js';
+import { CATEGORIES, MOODS, expenseInput } from './schemas.js';
 
 const MAX_LINES = 100;
 const TOO_OLD = 'Older than 30 days. Older history needs premium.';
@@ -14,7 +15,8 @@ const description =
   'Saves several expenses at once into the current spending period, for example the lines of a bank statement that the user approved. ' +
   'Every line needs a date. ' +
   'Before you call it, show the user the list of lines to add and wait for approval. ' +
-  'Do not ask how each purchase felt.';
+  'Do not ask how each purchase felt. ' +
+  'If a wallet has balancePending true, its lines are saved and must not be saved again; the balance updates the next time the app changes that wallet.';
 
 const lineSchema = expenseInput.required({ date: true });
 
@@ -45,8 +47,9 @@ const outputSchema = z.object({
     z.object({
       name: z.string(),
       limit: z.number().nullable(),
-      spent: z.number(),
+      spent: z.number().nullable(),
       available: z.number().nullable(),
+      balancePending: z.boolean(),
     }),
   ),
 });
@@ -97,7 +100,7 @@ export function registerAddExpenses(server: McpServer, uid: string) {
         const now = new Date();
         const skipped: Array<{ index: number; reason: string }> = [];
         const valid: Array<{ index: number; walletId: string; doc: SpendDoc }> = [];
-        const walletsById = new Map<string, { id: string; name: string }>();
+        const walletsById = new Map<string, Wallet>();
 
         input.expenses.forEach((raw, index) => {
           const parsed = lineSchema.safeParse(raw);
@@ -137,16 +140,14 @@ export function registerAddExpenses(server: McpServer, uid: string) {
           await batch.commit();
 
           for (const walletId of new Set(valid.map((line) => line.walletId))) {
-            const updated = await recomputeWalletBalance(uid, period.id, walletId);
-            const hasLimit = updated.spendingLimit > 0;
-            wallets.push({
-              name: names[walletId],
-              limit: hasLimit ? updated.spendingLimit : null,
-              spent: updated.currentBalance,
-              available: hasLimit
-                ? roundMoney(updated.spendingLimit - updated.currentBalance)
-                : null,
-            });
+            const wallet = walletsById.get(walletId) as Wallet;
+            try {
+              const updated = await recomputeWalletBalance(uid, period.id, walletId);
+              wallets.push({ ...walletSummary(updated), balancePending: false });
+            } catch (error) {
+              Sentry.captureException(error);
+              wallets.push({ ...walletSummary(wallet, true), balancePending: true });
+            }
           }
         }
 

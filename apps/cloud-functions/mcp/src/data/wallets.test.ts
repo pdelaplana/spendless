@@ -18,7 +18,7 @@ vi.mock('../firebase.js', () => ({
 }));
 
 import type { UserContext, Wallet } from './context.js';
-import { recomputeWalletBalance, resolveWallet } from './wallets.js';
+import { recomputeWalletBalance, resolveWallet, walletSummary } from './wallets.js';
 
 const wallet = (id: string, name: string, isDefault = false): Wallet => ({
   id,
@@ -62,6 +62,13 @@ describe('resolveWallet', () => {
     const both = [wallet('w1', 'Fun', true), wallet('w2', 'fun')];
     expect(() => resolveWallet(context(both), 'FUN')).toThrow(
       new ToolMessage('More than one wallet matches "FUN": Fun, fun'),
+    );
+  });
+
+  it('throws when two wallets share the same exact name', () => {
+    const twins = [wallet('w1', 'Fun', true), wallet('w2', ' Fun ')];
+    expect(() => resolveWallet(context(twins), 'Fun')).toThrow(
+      new ToolMessage('More than one wallet matches "Fun": Fun,  Fun '),
     );
   });
 
@@ -140,5 +147,31 @@ describe('recomputeWalletBalance', () => {
 
   it('gives zero when there are no expenses', async () => {
     expect((await recomputeWalletBalance('u1', 'p1', 'w1')).currentBalance).toBe(0);
+  });
+});
+
+describe('walletSummary', () => {
+  const w = { ...wallet('w1', 'Fun'), spendingLimit: 100, currentBalance: 12.5 };
+
+  it('gives limit, spent and available', () => {
+    expect(walletSummary(w)).toEqual({ name: 'Fun', limit: 100, spent: 12.5, available: 87.5 });
+  });
+
+  it('gives null limit and available when there is no limit', () => {
+    expect(walletSummary({ ...w, spendingLimit: 0 })).toEqual({
+      name: 'Fun',
+      limit: null,
+      spent: 12.5,
+      available: null,
+    });
+  });
+
+  it('gives null spent and available while the balance is pending', () => {
+    expect(walletSummary(w, true)).toEqual({
+      name: 'Fun',
+      limit: 100,
+      spent: null,
+      available: null,
+    });
   });
 });

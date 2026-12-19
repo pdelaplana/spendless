@@ -1,8 +1,11 @@
+import * as Sentry from '@sentry/node';
 import { Timestamp } from 'firebase-admin/firestore';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { z } from 'zod';
 import type { Expense } from '../data/spending.js';
 import { FakeFirestore } from '../testing/fakeFirestore.js';
+
+vi.mock('@sentry/node', () => ({ captureException: vi.fn() }));
 
 const { fake } = vi.hoisted(() => ({ fake: { current: undefined as unknown } }));
 
@@ -72,6 +75,21 @@ const seed = (wallet: Record<string, unknown> = {}, closed = false) => {
     currentBalance: 0,
     ...wallet,
   });
+};
+
+const failWalletUpdate = (walletId: string) => {
+  const original = db.collection.bind(db);
+  db.collection = (name: string) => {
+    const collection = original(name);
+    if (!name.endsWith('/wallets')) return collection;
+    const doc = collection.doc.bind(collection);
+    collection.doc = (id?: string) => {
+      const ref = doc(id);
+      if (id === walletId) ref.update = async () => Promise.reject(new Error('update failed'));
+      return ref;
+    };
+    return collection;
+  };
 };
 
 const spending = () => [...db.table('accounts/u1/spending')];
@@ -145,8 +163,25 @@ describe('add_expense', () => {
       },
       wallet: { name: 'Default Wallet', limit: 100, spent: 12.35, available: 87.65 },
       moodMissing: false,
+      balancePending: false,
     });
     expect(JSON.parse(result.content[0].text)).toEqual(result.structuredContent);
+  });
+
+  it('reports a saved expense with balancePending when the balance update fails', async () => {
+    seed();
+    failWalletUpdate('w1');
+    const result = await run(valid);
+    expect(result.isError).toBeUndefined();
+    expect(spending()).toHaveLength(1);
+    expect(result.structuredContent).toMatchObject({
+      expense: { id: spending()[0][0], amount: 12.35 },
+      wallet: { name: 'Default Wallet', limit: 100, spent: null, available: null },
+      balancePending: true,
+    });
+    expect(Sentry.captureException).toHaveBeenCalledTimes(1);
+    expect(config.description).toMatch(/balancePending/);
+    expect(config.description).toMatch(/must not be saved again/);
   });
 
   it('includes earlier expenses in the wallet balance', async () => {

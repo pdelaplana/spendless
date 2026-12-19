@@ -122,10 +122,20 @@ export const parseExpenseDate = (value: string): Date | null => {
   return Number.isNaN(parsed.getTime()) ? null : parsed;
 };
 
+const MAX_AMOUNT = 1_000_000_000;
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+const withinWindow = (date: Date) => {
+  const now = Date.now();
+  const oldest = new Date(now);
+  oldest.setUTCFullYear(oldest.getUTCFullYear() - 5);
+  return date.getTime() <= now + DAY_MS && date.getTime() >= oldest.getTime();
+};
+
 const expenseDate = z
   .string()
   .describe(
-    'Local date of the purchase as YYYY-MM-DD, or a full ISO 8601 date-time with offset. Omit for now.',
+    'Local date of the purchase as YYYY-MM-DD, or a full ISO 8601 date-time with offset. Must be within the last 5 years and not more than 1 day ahead. Omit for now.',
   )
   .transform((value, ctx) => {
     const parsed = parseExpenseDate(value);
@@ -136,34 +146,47 @@ const expenseDate = z
       });
       return z.NEVER;
     }
+    if (!withinWindow(parsed)) {
+      ctx.addIssue({
+        code: 'custom',
+        message: 'must be within the last 5 years and not in the future',
+      });
+      return z.NEVER;
+    }
     return parsed;
   });
 
-export const expenseInput = z.object({
-  amount: z
-    .number()
-    .transform(roundMoney)
-    .pipe(z.number().min(0.01))
-    .describe('Amount in the account currency, at least 0.01. Rounded to 2 decimals.'),
-  description: z.string().trim().min(3).max(100),
-  category: z
-    .enum(CATEGORIES)
-    .describe(
-      'need = Essentials, want = Rewards, rituals = Rituals, culture = Growth, connections = Connections, unexpected = Unexpected',
-    ),
-  date: expenseDate.optional(),
-  wallet: z.string().optional().describe('Wallet name. Omit for the default wallet.'),
-  notes: z.string().max(500).optional(),
-  tags: z
-    .array(z.string())
-    .transform(cleanTags)
-    .pipe(z.array(z.string()).max(3))
-    .optional()
-    .describe('At most 3 tags.'),
-  mood: z.enum(MOODS).optional(),
-  moodContexts: z.array(z.enum(MOOD_CONTEXTS)).optional(),
-  satisfactionRating: z.number().int().min(0).max(5).optional(),
-  necessityRating: z.number().int().min(0).max(5).optional(),
-});
+export const expenseInput = z
+  .object({
+    amount: z
+      .number()
+      .transform(roundMoney)
+      .pipe(z.number().min(0.01).max(MAX_AMOUNT))
+      .describe('Amount in the account currency, from 0.01 to 1000000000. Rounded to 2 decimals.'),
+    description: z.string().trim().min(3).max(100),
+    category: z
+      .enum(CATEGORIES)
+      .describe(
+        'need = Essentials, want = Rewards, rituals = Rituals, culture = Growth, connections = Connections, unexpected = Unexpected',
+      ),
+    date: expenseDate.optional(),
+    wallet: z.string().optional().describe('Wallet name. Omit for the default wallet.'),
+    notes: z.string().max(500).optional(),
+    tags: z
+      .array(z.string())
+      .max(10)
+      .transform(cleanTags)
+      .pipe(z.array(z.string().max(30)).max(3))
+      .optional()
+      .describe('At most 3 tags of at most 30 characters each.'),
+    mood: z.enum(MOODS).optional(),
+    moodContexts: z.array(z.enum(MOOD_CONTEXTS)).optional(),
+    satisfactionRating: z.number().int().min(0).max(5).optional(),
+    necessityRating: z.number().int().min(0).max(5).optional(),
+  })
+  .refine((input) => !input.moodContexts?.length || input.mood !== undefined, {
+    path: ['moodContexts'],
+    message: 'needs mood',
+  });
 
 export type ExpenseInput = z.output<typeof expenseInput>;

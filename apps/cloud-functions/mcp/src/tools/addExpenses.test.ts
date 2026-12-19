@@ -1,8 +1,11 @@
+import * as Sentry from '@sentry/node';
 import { Timestamp } from 'firebase-admin/firestore';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { z } from 'zod';
 import type { Expense } from '../data/spending.js';
 import { FakeFirestore } from '../testing/fakeFirestore.js';
+
+vi.mock('@sentry/node', () => ({ captureException: vi.fn() }));
 
 const { fake } = vi.hoisted(() => ({ fake: { current: undefined as unknown } }));
 
@@ -120,6 +123,21 @@ const addSecondWallet = () =>
     spendingLimit: 0,
     currentBalance: 0,
   });
+
+const failWalletUpdate = (walletId: string) => {
+  const original = db.collection.bind(db);
+  db.collection = (name: string) => {
+    const collection = original(name);
+    if (!name.endsWith('/wallets')) return collection;
+    const doc = collection.doc.bind(collection);
+    collection.doc = (id?: string) => {
+      const ref = doc(id);
+      if (id === walletId) ref.update = async () => Promise.reject(new Error('update failed'));
+      return ref;
+    };
+    return collection;
+  };
+};
 
 const spending = () => [...db.table('accounts/u1/spending')];
 const line = (extra: Record<string, unknown> = {}) => ({
@@ -252,7 +270,8 @@ describe('add_expenses', () => {
 
   it('saves a line dated after the period end', async () => {
     seed();
-    await run({ expenses: [line({ date: '2027-01-15' })] });
+    vi.setSystemTime(new Date('2027-01-15T10:00:00Z'));
+    await run({ expenses: [line({ date: '2027-01-14' })] });
     expect(spending()[0][1].periodId).toBe('p1');
   });
 
@@ -296,7 +315,7 @@ describe('add_expenses', () => {
     const result = await run({ expenses: [line({ amount: 10 }), line({ amount: 15.5 })] });
     expect(updateCalls).toBe(1);
     expect(result.structuredContent?.wallets).toEqual([
-      { name: 'Default Wallet', limit: 100, spent: 25.5, available: 74.5 },
+      { name: 'Default Wallet', limit: 100, spent: 25.5, available: 74.5, balancePending: false },
     ]);
     expect(db.table('accounts/u1/periods/p1/wallets').get('w1')?.currentBalance).toBe(25.5);
   });
@@ -309,9 +328,28 @@ describe('add_expenses', () => {
     });
     expect(updateCalls).toBe(2);
     expect(result.structuredContent?.wallets).toEqual([
-      { name: 'Default Wallet', limit: 100, spent: 16, available: 84 },
-      { name: 'Fun', limit: null, spent: 4, available: null },
+      { name: 'Default Wallet', limit: 100, spent: 16, available: 84, balancePending: false },
+      { name: 'Fun', limit: null, spent: 4, available: null, balancePending: false },
     ]);
+  });
+
+  it('keeps saved lines and flags only the wallet whose balance update failed', async () => {
+    seed();
+    addSecondWallet();
+    failWalletUpdate('w1');
+    const result = await run({
+      expenses: [line({ amount: 10 }), line({ amount: 4, wallet: 'Fun' })],
+    });
+    expect(result.isError).toBeUndefined();
+    expect(result.structuredContent?.saved).toHaveLength(2);
+    expect(spending()).toHaveLength(2);
+    expect(result.structuredContent?.wallets).toEqual([
+      { name: 'Default Wallet', limit: 100, spent: null, available: null, balancePending: true },
+      { name: 'Fun', limit: null, spent: 4, available: null, balancePending: false },
+    ]);
+    expect(Sentry.captureException).toHaveBeenCalledTimes(1);
+    expect(config.description).toMatch(/balancePending/);
+    expect(config.description).toMatch(/must not be saved again/);
   });
 
   it('stores neutral for a line with no mood and has no moodMissing key', async () => {

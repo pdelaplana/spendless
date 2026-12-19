@@ -1,16 +1,18 @@
 import type { McpServer } from '@modelcontextprotocol/server';
+import * as Sentry from '@sentry/node';
 import { z } from 'zod';
 import { loadContext } from '../data/context.js';
 import { buildSpendDoc, saveSpend, toExpense } from '../data/spending.js';
-import { recomputeWalletBalance, resolveWallet } from '../data/wallets.js';
+import { recomputeWalletBalance, resolveWallet, walletSummary } from '../data/wallets.js';
 import { ToolMessage, toToolResult } from './errors.js';
-import { CATEGORIES, MOODS, expenseInput, roundMoney } from './schemas.js';
+import { CATEGORIES, MOODS, expenseInput } from './schemas.js';
 
 const description =
   'Saves one expense into the current spending period. ' +
   'Before you save an expense from a receipt, confirm the amount, the description and the date with the user. ' +
   'If moodMissing is true in the result, ask the user once, lightly, how the purchase felt, and save the answer with update_expense. ' +
-  'Save one expense per receipt for the total, unless the user asks for a split.';
+  'Save one expense per receipt for the total, unless the user asks for a split. ' +
+  'If balancePending is true, the expense is saved and must not be saved again; the balance updates the next time the app changes that wallet.';
 
 const outputSchema = z.object({
   expense: z.object({
@@ -31,10 +33,11 @@ const outputSchema = z.object({
   wallet: z.object({
     name: z.string(),
     limit: z.number().nullable(),
-    spent: z.number(),
+    spent: z.number().nullable(),
     available: z.number().nullable(),
   }),
   moodMissing: z.boolean(),
+  balancePending: z.boolean(),
 });
 
 export function registerAddExpense(server: McpServer, uid: string) {
@@ -63,18 +66,19 @@ export function registerAddExpense(server: McpServer, uid: string) {
         const wallet = resolveWallet(ctx, input.wallet);
         const doc = buildSpendDoc(ctx, wallet, input, new Date());
         const saved = await saveSpend(uid, doc);
-        const updated = await recomputeWalletBalance(uid, period.id, wallet.id);
-
-        const hasLimit = updated.spendingLimit > 0;
+        let summary = walletSummary(wallet, true);
+        let balancePending = true;
+        try {
+          summary = walletSummary(await recomputeWalletBalance(uid, period.id, wallet.id));
+          balancePending = false;
+        } catch (error) {
+          Sentry.captureException(error);
+        }
         const result = {
           expense: toExpense(saved.id, saved.doc, { [wallet.id]: wallet.name }),
-          wallet: {
-            name: wallet.name,
-            limit: hasLimit ? updated.spendingLimit : null,
-            spent: updated.currentBalance,
-            available: hasLimit ? roundMoney(updated.spendingLimit - updated.currentBalance) : null,
-          },
+          wallet: summary,
           moodMissing: input.mood === undefined,
+          balancePending,
         };
         return {
           content: [{ type: 'text' as const, text: JSON.stringify(result) }],

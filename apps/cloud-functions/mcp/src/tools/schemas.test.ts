@@ -1,9 +1,18 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CATEGORIES, CATEGORY_LABELS, MOODS, expenseInput } from './schemas.js';
 
 const base = { amount: 10, description: 'Lunch', category: 'need' };
 const parse = (extra: Record<string, unknown> = {}) =>
   expenseInput.safeParse({ ...base, ...extra });
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  vi.setSystemTime(new Date('2026-12-10T09:30:00Z'));
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+});
 
 describe('expenseInput', () => {
   it('rounds the amount to 2 decimals', () => {
@@ -89,8 +98,10 @@ describe('expenseInput', () => {
   it('accepts only the six moods and known mood contexts', () => {
     for (const mood of MOODS) expect(parse({ mood }).success).toBe(true);
     expect(parse({ mood: 'joyful' }).success).toBe(false);
-    expect(parse({ moodContexts: ['Great news', 'Rough day at work'] }).success).toBe(true);
-    expect(parse({ moodContexts: ['made up'] }).success).toBe(false);
+    expect(
+      parse({ mood: 'happy', moodContexts: ['Great news', 'Rough day at work'] }).success,
+    ).toBe(true);
+    expect(parse({ mood: 'happy', moodContexts: ['made up'] }).success).toBe(false);
   });
 
   it('limits ratings to integers 0 to 5', () => {
@@ -110,5 +121,41 @@ describe('expenseInput', () => {
       walletId: 'x',
     });
     expect(Object.keys(parsed)).toEqual(['amount', 'description', 'category']);
+  });
+
+  it('limits the amount to 1000000000 after rounding', () => {
+    expect(parse({ amount: 1e308 }).success).toBe(false);
+    expect(parse({ amount: 1000000000.01 }).success).toBe(false);
+    expect(parse({ amount: 1000000000 }).success).toBe(true);
+  });
+
+  it('keeps dates within the last 5 years and at most 1 day ahead', () => {
+    expect(parse({ date: '2026-12-12' }).success).toBe(false);
+    expect(parse({ date: '2026-12-10T21:30:00Z' }).success).toBe(true);
+    expect(parse({ date: '2020-12-01' }).success).toBe(false);
+    expect(parse({ date: '2022-12-10' }).success).toBe(true);
+    const refused = parse({ date: '2026-12-12' });
+    expect(refused.error?.issues[0]).toMatchObject({
+      path: ['date'],
+      message: 'must be within the last 5 years and not in the future',
+    });
+  });
+
+  it('limits tags to 30 characters each and 10 items before cleaning', () => {
+    expect(parse({ tags: ['a'.repeat(30)] }).success).toBe(true);
+    expect(parse({ tags: [` ${'a'.repeat(30)} `] }).success).toBe(true);
+    expect(parse({ tags: ['a'.repeat(31)] }).success).toBe(false);
+    expect(parse({ tags: Array.from({ length: 10 }, () => 'a') }).success).toBe(true);
+    expect(parse({ tags: Array.from({ length: 11 }, () => 'a') }).success).toBe(false);
+  });
+
+  it('refuses moodContexts without a mood', () => {
+    const refused = parse({ moodContexts: ['Great news'] });
+    expect(refused.success).toBe(false);
+    expect(refused.error?.issues[0]).toMatchObject({
+      path: ['moodContexts'],
+      message: 'needs mood',
+    });
+    expect(parse({ moodContexts: [] }).success).toBe(true);
   });
 });
