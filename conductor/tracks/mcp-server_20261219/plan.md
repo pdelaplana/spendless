@@ -67,7 +67,7 @@ The authorization server, token storage, the approval page, and an MCP endpoint 
   - Create `src/oauth/crypto.ts`: `randomToken(): string`, `sha256(value: string): string`, `verifyPkce(verifier: string, challenge: string): boolean`.
   - Test `crypto.test.ts`: `randomToken()` has 43 characters and two calls differ. `sha256('abc')` starts with `ba7816bf`. `verifyPkce` is true for the RFC 7636 pair (verifier `dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk`, challenge `E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM`) and false for a different verifier.
 
-- [ ] Task 1.3: Client identification.
+- [x] Task 1.3: Client identification. 612d32a
   - Create `src/oauth/cimd.ts`: `fetchClientMetadata(url: string): Promise<OAuthClient>`. Accept `https:` only. Resolve the host and refuse loopback, private, link-local and metadata addresses. Stop after 5 seconds or 64 KB. Follow no redirect. Make sure that the `client_id` in the document equals the URL.
   - Create `src/oauth/clients.ts`: `registerClient(body: unknown): Promise<OAuthClient>` (stores `mcpClients/{clientId}`, ID from `randomToken()`), and `resolveClient(clientId: string): Promise<OAuthClient | null>`. A client ID that parses as a URL goes to `fetchClientMetadata`. Any other ID is read from `mcpClients`.
   - Type: `OAuthClient = { clientId: string; clientName: string; redirectUris: string[] }`. If `client_name` is absent, use the host of the first redirect address as the name.
