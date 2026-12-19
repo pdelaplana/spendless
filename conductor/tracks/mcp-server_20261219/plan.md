@@ -233,7 +233,7 @@ The settings page, disconnect, account deletion cleanup and text.
   - Export the two functions from `src/index.ts`.
   - Tests: the list has only the connections of the caller and no revoked connection. A revoke of a connection of a different user throws `not-found` and changes nothing. After a revoke, `lookupAccessToken` returns `null` for the token of that connection.
 
-- [ ] Task 3.2: Connected assistants page.
+- [x] Task 3.2: Connected assistants page. 055af77
   - Modify `routes.constants.ts`: add `SETTINGS_ASSISTANTS: '/settings/assistants'`. Add the route to `SettingsRoutes` in `AppRoutes.tsx`.
   - Create `apps/mobile-pwa/src/hooks/functions/useMcpConnections.ts`: `useMcpConnections()` (query key `['mcpConnections']`) and `useMcpRevokeConnection()` (invalidates that key).
   - Create `apps/mobile-pwa/src/pages/settings/ConnectedAssistantsPage.tsx`. It shows `import.meta.env.VITE_MCP_URL` with a copy button and three short steps to connect. It lists each connection with the name, the date connected and the date last used. Disconnect asks one time with an `IonAlert`, then calls the mutation.
