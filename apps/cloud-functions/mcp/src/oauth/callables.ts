@@ -92,7 +92,7 @@ export function decideAuthorizationHandler(uid: string | undefined, data: unknow
       throw new HttpsError('not-found', 'Authorization request not found.');
     }
     await deletePendingRequest(requestId);
-    return { redirectUrl: redirectTo(request, { error: 'access_denied' }) };
+    return { redirectUrl: redirectTo(request, { error: 'access_denied', iss: publicUrl() }) };
   });
 }
 

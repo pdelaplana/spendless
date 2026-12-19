@@ -90,6 +90,7 @@ describe('metadata', () => {
       response_types_supported: ['code'],
       token_endpoint_auth_methods_supported: ['none'],
       scopes_supported: ['spendless'],
+      authorization_response_iss_parameter_supported: true,
     });
   });
 });

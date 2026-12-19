@@ -207,6 +207,7 @@ describe('decideAuthorizationHandler', () => {
     });
     const url = new URL(redirectUrl);
     expect(url.searchParams.get('error')).toBe('access_denied');
+    expect(url.searchParams.get('iss')).toBe('https://mcp.example.com');
     expect(url.searchParams.get('state')).toBe('xyz');
     expect(url.searchParams.has('code')).toBe(false);
     expect(await getPendingRequest(id)).toBeNull();

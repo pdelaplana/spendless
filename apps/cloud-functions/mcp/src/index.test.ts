@@ -15,3 +15,38 @@ describe('index', () => {
     expect(index.mcpRevokeConnection).toBeDefined();
   });
 });
+
+describe('scrubEvent', () => {
+  it('removes the body, the cookies and the secret headers in any letter case', async () => {
+    const { scrubEvent } = await import('./index.js');
+    const event = scrubEvent({
+      message: 'boom',
+      request: {
+        url: 'https://mcp.example.com/mcp',
+        method: 'POST',
+        data: '{"amount":12}',
+        cookies: { session: 'abc' },
+        headers: {
+          Authorization: 'Bearer secret',
+          COOKIE: 'session=abc',
+          'content-type': 'application/json',
+        },
+      },
+    });
+    expect(event).toEqual({
+      message: 'boom',
+      request: {
+        url: 'https://mcp.example.com/mcp',
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+      },
+    });
+  });
+
+  it('is the beforeSend of Sentry', async () => {
+    vi.resetModules();
+    const { scrubEvent } = await import('./index.js');
+    const Sentry = await import('@sentry/node');
+    expect(Sentry.init).toHaveBeenCalledWith(expect.objectContaining({ beforeSend: scrubEvent }));
+  });
+});
