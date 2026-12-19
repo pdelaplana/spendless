@@ -1,3 +1,4 @@
+import { FieldPath, Timestamp } from 'firebase-admin/firestore';
 import { describe, expect, it } from 'vitest';
 import { FakeFirestore } from './fakeFirestore.js';
 
@@ -32,5 +33,39 @@ describe('FakeFirestore queries', () => {
     seed(db);
     const snap = await db.collection('accounts/u1/wallets').where('closedAt', '==', null).get();
     expect(snap.docs.map((d) => d.id).sort()).toEqual(['a', 'b']);
+  });
+
+  const seedSpending = (db: FakeFirestore) => {
+    const table = db.table('s');
+    const at = (iso: string) => Timestamp.fromDate(new Date(iso));
+    table.set('a', { date: at('2026-12-01T00:00:00Z'), w: 'x' });
+    table.set('b', { date: at('2026-12-03T00:00:00Z'), w: 'y' });
+    table.set('c', { date: at('2026-12-03T00:00:00Z'), w: 'x' });
+    table.set('d', { date: at('2026-12-05T00:00:00Z'), w: 'z' });
+  };
+
+  it('filters by range and in, comparing Dates with Timestamps', async () => {
+    const db = new FakeFirestore();
+    seedSpending(db);
+    const range = await db
+      .collection('s')
+      .where('date', '>=', new Date('2026-12-02T00:00:00Z'))
+      .where('date', '<=', new Date('2026-12-03T00:00:00Z'))
+      .get();
+    expect(range.docs.map((d) => d.id).sort()).toEqual(['b', 'c']);
+    const inList = await db.collection('s').where('w', 'in', ['x', 'z']).get();
+    expect(inList.docs.map((d) => d.id).sort()).toEqual(['a', 'c', 'd']);
+  });
+
+  it('orders by document id and continues after a snapshot', async () => {
+    const db = new FakeFirestore();
+    seedSpending(db);
+    const ordered = () =>
+      db.collection('s').orderBy('date', 'desc').orderBy(FieldPath.documentId(), 'desc');
+    const all = await ordered().get();
+    expect(all.docs.map((d) => d.id)).toEqual(['d', 'c', 'b', 'a']);
+    const cursor = await db.collection('s').doc('c').get();
+    const next = await ordered().startAfter(cursor).get();
+    expect(next.docs.map((d) => d.id)).toEqual(['b', 'a']);
   });
 });

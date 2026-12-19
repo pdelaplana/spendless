@@ -129,13 +129,13 @@ const withinWindow = (date: Date) => {
   const now = Date.now();
   const oldest = new Date(now);
   oldest.setUTCFullYear(oldest.getUTCFullYear() - 5);
-  return date.getTime() <= now + DAY_MS && date.getTime() >= oldest.getTime();
+  return date.getTime() <= now + 2 * DAY_MS && date.getTime() >= oldest.getTime();
 };
 
 const expenseDate = z
   .string()
   .describe(
-    'Local date of the purchase as YYYY-MM-DD, or a full ISO 8601 date-time with offset. Must be within the last 5 years and not more than 1 day ahead. Omit for now.',
+    'Local date of the purchase as YYYY-MM-DD, or a full ISO 8601 date-time with offset. Must be within the last 5 years and not more than 2 days ahead. Omit for now.',
   )
   .transform((value, ctx) => {
     const parsed = parseExpenseDate(value);

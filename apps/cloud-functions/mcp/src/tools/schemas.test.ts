@@ -129,12 +129,14 @@ describe('expenseInput', () => {
     expect(parse({ amount: 1000000000 }).success).toBe(true);
   });
 
-  it('keeps dates within the last 5 years and at most 1 day ahead', () => {
-    expect(parse({ date: '2026-12-12' }).success).toBe(false);
+  it('keeps dates within the last 5 years and at most 2 days ahead', () => {
+    expect(parse({ date: '2026-12-12T10:30:00Z' }).success).toBe(false);
+    expect(parse({ date: '2026-12-13' }).success).toBe(false);
+    expect(parse({ date: '2026-12-11T21:30:00Z' }).success).toBe(true);
     expect(parse({ date: '2026-12-10T21:30:00Z' }).success).toBe(true);
     expect(parse({ date: '2020-12-01' }).success).toBe(false);
     expect(parse({ date: '2022-12-10' }).success).toBe(true);
-    const refused = parse({ date: '2026-12-12' });
+    const refused = parse({ date: '2026-12-13' });
     expect(refused.error?.issues[0]).toMatchObject({
       path: ['date'],
       message: 'must be within the last 5 years and not in the future',
