@@ -27,12 +27,18 @@ vi.mock('./store.js', async (importOriginal) => {
   return { ...actual, exchangeAuthCode: vi.fn(actual.exchangeAuthCode) };
 });
 
-vi.mock('./clients.js', () => ({ registerClient: vi.fn(), resolveClient: vi.fn() }));
+vi.mock('./clients.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('./clients.js')>();
+  return {
+    parseRegistration: actual.parseRegistration,
+    registerClient: vi.fn(),
+    resolveClient: vi.fn(),
+  };
+});
 
 process.env.MCP_PUBLIC_URL = 'https://mcp.example.com';
 process.env.APP_URL = 'https://app.example.com';
 
-import { ClientMetadataError } from './clientRules.js';
 import { registerClient, resolveClient } from './clients.js';
 import { oauthRouter } from './routes.js';
 import { createAuthCode, exchangeAuthCode, lookupAccessToken } from './store.js';
@@ -55,6 +61,21 @@ const validQuery = {
 
 const app = express();
 app.use(oauthRouter());
+
+const proxied = express();
+proxied.set('trust proxy', true);
+proxied.use(oauthRouter());
+
+const fromAddress = (i: number) => `10.0.${Math.floor(i / 250)}.${(i % 250) + 1}`;
+
+const fullBucket = (key: string, count: number) => {
+  const now = Date.now();
+  db.table('mcpRateLimits').set(key, {
+    count,
+    windowStart: Timestamp.fromMillis(now),
+    expiresAt: Timestamp.fromMillis(now + 3_600_000),
+  });
+};
 
 const authorize = (query: Record<string, string | undefined>) =>
   request(app)
@@ -112,9 +133,6 @@ describe('POST /oauth/register', () => {
   });
 
   it('returns 400 invalid_client_metadata for bad input', async () => {
-    vi.mocked(registerClient).mockRejectedValue(
-      new ClientMetadataError('Invalid client registration'),
-    );
     const res = await request(app).post('/oauth/register').send({});
     expect(res.status).toBe(400);
     expect(res.body.error).toBe('invalid_client_metadata');
@@ -144,6 +162,24 @@ describe('POST /oauth/register', () => {
       .send({ redirect_uris: [redirectUri] });
     expect(res.status).toBe(429);
     expect(res.body).toEqual({ error: 'too_many_requests' });
+    expect(registerClient).not.toHaveBeenCalled();
+  });
+
+  it('does not spend the global budget on invalid registrations from many addresses', async () => {
+    for (let i = 0; i < 200; i++) {
+      const res = await request(proxied)
+        .post('/oauth/register')
+        .set('X-Forwarded-For', fromAddress(i))
+        .send({ redirect_uris: ['http://evil.example.com/cb'] });
+      expect(res.status).toBe(400);
+    }
+    expect(db.table('mcpRateLimits').has('register:all')).toBe(false);
+    const res = await request(proxied)
+      .post('/oauth/register')
+      .set('X-Forwarded-For', fromAddress(999))
+      .send({ redirect_uris: [redirectUri] });
+    expect(res.status).toBe(201);
+    expect(db.table('mcpRateLimits').get('register:all')?.count).toBe(1);
   });
 
   it('stops spending the global budget once an address is blocked', async () => {
@@ -296,6 +332,40 @@ describe('GET /oauth/authorize', () => {
       await authorize({ ...validQuery, state: undefined, code_challenge: undefined }),
     );
     expect(params.has('state')).toBe(false);
+  });
+
+  it('adds iss to every error redirect', async () => {
+    const params = errorRedirect(await authorize({ ...validQuery, response_type: 'token' }));
+    expect(params.get('iss')).toBe('https://mcp.example.com');
+    const longState = errorRedirect(await authorize({ ...validQuery, state: 's'.repeat(513) }));
+    expect(longState.get('iss')).toBe('https://mcp.example.com');
+  });
+
+  it('does not spend the global budget on invalid requests from many addresses', async () => {
+    for (let i = 0; i < 1000; i++) {
+      const res = await request(proxied)
+        .get('/oauth/authorize')
+        .set('X-Forwarded-For', fromAddress(i))
+        .query({ ...validQuery, code_challenge: 'short' });
+      expect(res.status).toBe(302);
+    }
+    expect(db.table('mcpRateLimits').has('authorize:all')).toBe(false);
+    const res = await request(proxied)
+      .get('/oauth/authorize')
+      .set('X-Forwarded-For', fromAddress(1999))
+      .query(validQuery);
+    expect(res.status).toBe(302);
+    expect(res.headers.location).toContain('https://app.example.com/connect/authorize?request=');
+    expect(db.table('mcpRateLimits').get('authorize:all')?.count).toBe(1);
+  }, 60_000);
+
+  it('refuses a valid request past the global cap and stores nothing', async () => {
+    fullBucket('authorize:all', 1000);
+    const res = await authorize(validQuery);
+    expect(res.status).toBe(429);
+    expect(res.type).toBe('text/html');
+    expect(res.headers.location).toBeUndefined();
+    expect(db.table('mcpAuthRequests').size).toBe(0);
   });
 
   it('limits to 30 calls per hour per IP with a 429 page', async () => {

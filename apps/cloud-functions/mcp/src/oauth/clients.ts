@@ -21,13 +21,17 @@ const registrationSchema = z.object({
   client_name: z.string().max(MAX_CLIENT_NAME_LENGTH).optional(),
 });
 
-export async function registerClient(body: unknown): Promise<OAuthClient> {
+export function parseRegistration(body: unknown) {
   const parsed = registrationSchema.safeParse(body);
   if (!parsed.success) {
     throw new ClientMetadataError('Invalid client registration');
   }
-  const { redirect_uris: redirectUris, client_name: name } = parsed.data;
-  assertRedirectUris(redirectUris);
+  assertRedirectUris(parsed.data.redirect_uris);
+  return parsed.data;
+}
+
+export async function registerClient(body: unknown): Promise<OAuthClient> {
+  const { redirect_uris: redirectUris, client_name: name } = parseRegistration(body);
 
   const client: OAuthClient = {
     clientId: randomToken(),

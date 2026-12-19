@@ -2,7 +2,7 @@ import * as Sentry from '@sentry/node';
 import express from 'express';
 import { SCOPE, appUrl, publicUrl, resourceUrl } from '../config.js';
 import { ClientMetadataError } from './clientRules.js';
-import { type OAuthClient, registerClient, resolveClient } from './clients.js';
+import { type OAuthClient, parseRegistration, registerClient, resolveClient } from './clients.js';
 import { sha256 } from './crypto.js';
 import { allow } from './rateLimit.js';
 import {
@@ -32,16 +32,13 @@ const text = (value: unknown): string | undefined =>
 
 const clientIp = (req: express.Request): string => req.ip ?? 'unknown';
 
-async function rateLimited(
-  req: express.Request,
-  route: string,
-  max: number,
-  globalMax?: number,
-): Promise<boolean> {
-  if (!(await allow(`${route}:${sha256(clientIp(req))}`, max, HOUR))) {
-    return true;
-  }
-  return globalMax !== undefined && !(await allow(`${route}:all`, globalMax, HOUR));
+async function rateLimited(req: express.Request, route: string, max: number): Promise<boolean> {
+  return !(await allow(`${route}:${sha256(clientIp(req))}`, max, HOUR));
+}
+
+// Counted only for valid requests, so junk from many addresses cannot use up the budget of real clients.
+async function globallyLimited(route: string, max: number): Promise<boolean> {
+  return !(await allow(`${route}:all`, max, HOUR));
 }
 
 function redirectWithError(
@@ -54,6 +51,7 @@ function redirectWithError(
   const url = new URL(redirectUri);
   url.searchParams.set('error', error);
   url.searchParams.set('error_description', description);
+  url.searchParams.set('iss', publicUrl());
   if (state !== undefined) {
     url.searchParams.set('state', state);
   }
@@ -94,13 +92,12 @@ export function oauthRouter(): express.Router {
   });
 
   router.post('/oauth/register', express.json(), async (req, res) => {
-    if (await rateLimited(req, 'register', 20, 200)) {
+    if (await rateLimited(req, 'register', 20)) {
       res.status(429).json({ error: 'too_many_requests' });
       return;
     }
-    let client: OAuthClient;
     try {
-      client = await registerClient(req.body);
+      parseRegistration(req.body);
     } catch (err) {
       if (err instanceof ClientMetadataError) {
         res.status(400).json({ error: 'invalid_client_metadata', error_description: err.message });
@@ -108,6 +105,11 @@ export function oauthRouter(): express.Router {
       }
       throw err;
     }
+    if (await globallyLimited('register', 200)) {
+      res.status(429).json({ error: 'too_many_requests' });
+      return;
+    }
+    const client = await registerClient(req.body);
     res.status(201).json({
       client_id: client.clientId,
       client_name: client.clientName,
@@ -120,7 +122,7 @@ export function oauthRouter(): express.Router {
 
   router.get('/oauth/authorize', async (req, res) => {
     res.set('Cache-Control', 'no-store');
-    if (await rateLimited(req, 'authorize', 30, 1000)) {
+    if (await rateLimited(req, 'authorize', 30)) {
       res.status(429).type('html').send(TOO_MANY_PAGE);
       return;
     }
@@ -158,6 +160,10 @@ export function oauthRouter(): express.Router {
     }
     if (query.scope !== undefined && query.scope !== SCOPE) {
       return fail('invalid_scope', `Only the ${SCOPE} scope is supported`);
+    }
+    if (await globallyLimited('authorize', 1000)) {
+      res.status(429).type('html').send(TOO_MANY_PAGE);
+      return;
     }
     const requestId = await createPendingRequest({
       clientId: client.clientId,
