@@ -182,7 +182,7 @@ The six tools, the server instructions and the tool rate limit.
   - The result is `{ saved: Expense[], skipped, wallets }`. It has no `moodMissing` field.
   - Tests: 3 lines with one bad description give 2 saved and 1 skipped with index 1. A line dated before the period start is saved to the current period with its own date. A free user line dated 45 days ago is skipped. 101 lines are refused. Two lines for one wallet cause one balance update. No open period saves nothing.
 
-- [ ] Task 2.4: `update_expense`.
+- [x] Task 2.4: `update_expense`. ea65ee3
   - Create `src/tools/updateExpense.ts`: `registerUpdateExpense(server, uid)`. Input: `expenseId` and each field of `expenseInput` as optional.
   - Read `accounts/{uid}/spending/{expenseId}`. An absent document, or a document older than `historyStart`, throws `ToolMessage('Expense not found.')`.
   - A wallet name resolves in the wallets of the period of the expense. If the wallet changes, recompute the old wallet and the new wallet. If the amount changes, recompute the wallet.
