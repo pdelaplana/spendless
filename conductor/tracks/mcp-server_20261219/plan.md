@@ -63,7 +63,7 @@ The authorization server, token storage, the approval page, and an MCP endpoint 
   - Test `src/config.test.ts`: `resourceUrl().href` is `https://mcp.example.com/mcp` for `MCP_PUBLIC_URL=https://mcp.example.com`.
   - Read the installed SDK types. Make sure that `AuthInfo` has an `extra` field. If it does not, record the replacement in Task 1.7 before you continue.
 
-- [ ] Task 1.2: Token primitives.
+- [x] Task 1.2: Token primitives. 573004d
   - Create `src/oauth/crypto.ts`: `randomToken(): string`, `sha256(value: string): string`, `verifyPkce(verifier: string, challenge: string): boolean`.
   - Test `crypto.test.ts`: `randomToken()` has 43 characters and two calls differ. `sha256('abc')` starts with `ba7816bf`. `verifyPkce` is true for the RFC 7636 pair (verifier `dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk`, challenge `E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM`) and false for a different verifier.
 
