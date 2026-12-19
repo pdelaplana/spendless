@@ -53,7 +53,7 @@ The authorization server, token storage, the approval page, and an MCP endpoint 
 
 ### Tasks
 
-- [ ] Task 1.1: Record the stack and make the new codebase.
+- [x] Task 1.1: Record the stack and make the new codebase. d8092aa
   - Modify `conductor/tech-stack.md`: add the MCP codebase, the three SDK packages, Express 5, zod 4, Vitest for that codebase, and the third Hosting site. Add a dated note.
   - Create `apps/cloud-functions/mcp/package.json` with scripts `build` (`tsc`), `typecheck` (`tsc --noEmit`), `lint` (`biome check src`), `test` (`vitest run`), `test:coverage` (`vitest run --coverage`). Set `"main": "lib/index.js"` and `"engines": {"node": "22"}`.
   - Create `tsconfig.json` (`module` and `moduleResolution` `NodeNext`, `target` `es2022`, `outDir` `lib`, `strict`), `vitest.config.ts`, and `hosting/404.html`.
