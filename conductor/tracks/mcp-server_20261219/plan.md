@@ -123,10 +123,10 @@ The authorization server, token storage, the approval page, and an MCP endpoint 
   - Add the `connectAssistant` text group to `en.ts` and `pt.ts`.
   - Tests (Vitest, Testing Library): the page shows the client name and host. Approve calls the mutation with `approve: true`. A `not-found` error shows the expired text and no Approve button. `takePostSignInRedirect` returns the saved path one time and ignores `/settings`.
 
-- [ ] Task 1.9: Hosting site and pipeline.
+- [x] Task 1.9: Hosting site and pipeline. e52113d
   - Modify `firebase.json`: add the functions entry `{ "source": "apps/cloud-functions/mcp", "codebase": "mcp", "runtime": "nodejs22" }`. Give it the same `ignore` list and the same `predeploy` command as the first entry. Add the Hosting entry `{ "target": "mcp", "public": "apps/cloud-functions/mcp/hosting", "rewrites": [{ "source": "**", "function": { "functionId": "mcp", "region": "us-central1" } }] }`.
   - Modify `.firebaserc`: add the target `mcp` with the site `spendless-dev-mcp` for the dev project and `spendless-mcp` for production.
-  - Modify `.github/workflows/deploy.yml`. Upload and download a second artifact, `mcp-lib`, at `apps/cloud-functions/mcp/lib`. Write `apps/cloud-functions/mcp/.env` with `MCP_PUBLIC_URL`, `APP_URL`, `SENTRY_DSN` and `ENVIRONMENT`. Change the Hosting step to `--only hosting:pwa,hosting:mcp`. Add `VITE_MCP_URL` to the build step.
+  - Modify `.github/workflows/deploy.yml`. Upload and download a second artifact, `mcp-lib`, at `apps/cloud-functions/mcp/lib`. Write `apps/cloud-functions/mcp/.env` with `MCP_PUBLIC_URL`, `APP_URL`, `SENTRY_DSN` and `ENVIRONMENT`. Keep the Hosting step as `--only hosting:pwa`. Add the step `Deploy MCP Hosting` with `--only hosting:mcp` after the functions deploy step. Add `VITE_MCP_URL` to the build step.
   - `MCP_PUBLIC_URL`, `APP_URL` and `VITE_MCP_URL` come from GitHub environment variables (`vars`).
   - Owner steps, to list in the phase verification: create the two Hosting sites, set the three variables in each GitHub environment, and connect `mcp.getspendless.com` to the production site.
   - Make sure that `npm run lint`, `npm run typecheck`, `npm test` and `npm run build` pass from the repository root.
