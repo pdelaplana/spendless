@@ -140,6 +140,14 @@ jobs:
       DATABASE_ID: ${{ vars.DATABASE_ID || '(default)' }}
       STORAGE_BUCKET: ${{ secrets.FIREBASE_STORAGE_BUCKET }}
     steps:
+      - name: Check MCP Variables
+        env:
+          MCP_PUBLIC_URL: ${{ vars.MCP_PUBLIC_URL }}
+          APP_URL: ${{ vars.APP_URL }}
+        run: |
+          [ -n "$MCP_PUBLIC_URL" ] || { echo "::error::GitHub variable MCP_PUBLIC_URL is empty in this environment"; exit 1; }
+          [ -n "$APP_URL" ] || { echo "::error::GitHub variable APP_URL is empty in this environment"; exit 1; }
+
       - name: Checkout Repository
         uses: actions/checkout@v4
 
@@ -207,8 +215,6 @@ jobs:
           MCP_PUBLIC_URL: ${{ vars.MCP_PUBLIC_URL }}
           APP_URL: ${{ vars.APP_URL }}
         run: |
-          [ -n "$MCP_PUBLIC_URL" ] || { echo "::error::GitHub variable MCP_PUBLIC_URL is empty in this environment"; exit 1; }
-          [ -n "$APP_URL" ] || { echo "::error::GitHub variable APP_URL is empty in this environment"; exit 1; }
           echo "MCP_PUBLIC_URL=$MCP_PUBLIC_URL" > apps/cloud-functions/mcp/.env
           echo "APP_URL=$APP_URL" >> apps/cloud-functions/mcp/.env
           echo "SENTRY_DSN=${{ secrets.SENTRY_DSN }}" >> apps/cloud-functions/mcp/.env
