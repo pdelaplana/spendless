@@ -145,6 +145,16 @@ describe('POST /oauth/register', () => {
     expect(res.body).toEqual({ error: 'too_many_requests' });
   });
 
+  it('stops spending the global budget once an address is blocked', async () => {
+    for (let i = 0; i < 25; i++) {
+      const res = await request(app)
+        .post('/oauth/register')
+        .send({ redirect_uris: [redirectUri] });
+      expect(res.status).toBe(i < 20 ? 201 : 429);
+    }
+    expect(db.table('mcpRateLimits').get('register:all')?.count).toBe(20);
+  });
+
   it('returns 400 for malformed JSON', async () => {
     const res = await request(app).post('/oauth/register').type('json').send('{not json');
     expect(res.status).toBe(400);
@@ -402,6 +412,28 @@ describe('POST /oauth/token', () => {
     const res = await token({ grant_type: 'password' });
     expect(res.status).toBe(429);
     expect(res.body).toEqual({ error: 'too_many_requests' });
+  });
+});
+
+describe('token and revoke have no global cap', () => {
+  it('does not limit a token call when a token:all document is full', async () => {
+    const now = Date.now();
+    db.table('mcpRateLimits').set('token:all', {
+      count: 5000,
+      windowStart: Timestamp.fromMillis(now),
+      expiresAt: Timestamp.fromMillis(now + 3_600_000),
+    });
+    const res = await token({ grant_type: 'password' });
+    expect(res.status).toBe(400);
+    expect(res.body.error).toBe('unsupported_grant_type');
+  });
+
+  it('never creates token:all or revoke:all documents', async () => {
+    await token({ grant_type: 'password' });
+    await request(app).post('/oauth/revoke').type('form').send({});
+    const keys = [...db.table('mcpRateLimits').keys()];
+    expect(keys).toHaveLength(2);
+    expect(keys.some((key) => key.endsWith(':all'))).toBe(false);
   });
 });
 

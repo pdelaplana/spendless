@@ -36,11 +36,12 @@ async function rateLimited(
   req: express.Request,
   route: string,
   max: number,
-  globalMax: number,
+  globalMax?: number,
 ): Promise<boolean> {
-  const withinGlobal = await allow(`${route}:all`, globalMax, HOUR);
-  const withinClient = await allow(`${route}:${sha256(clientIp(req))}`, max, HOUR);
-  return !(withinGlobal && withinClient);
+  if (!(await allow(`${route}:${sha256(clientIp(req))}`, max, HOUR))) {
+    return true;
+  }
+  return globalMax !== undefined && !(await allow(`${route}:all`, globalMax, HOUR));
 }
 
 function redirectWithError(
@@ -169,7 +170,7 @@ export function oauthRouter(): express.Router {
 
   router.post('/oauth/token', form, async (req, res) => {
     res.set({ 'Cache-Control': 'no-store', Pragma: 'no-cache' });
-    if (await rateLimited(req, 'token', 120, 5000)) {
+    if (await rateLimited(req, 'token', 120)) {
       res.status(429).json({ error: 'too_many_requests' });
       return;
     }
@@ -222,7 +223,7 @@ export function oauthRouter(): express.Router {
   });
 
   router.post('/oauth/revoke', form, async (req, res) => {
-    if (await rateLimited(req, 'revoke', 120, 5000)) {
+    if (await rateLimited(req, 'revoke', 120)) {
       res.status(429).json({ error: 'too_many_requests' });
       return;
     }
