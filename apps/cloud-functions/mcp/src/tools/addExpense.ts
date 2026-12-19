@@ -14,28 +14,32 @@ const description =
   'Save one expense per receipt for the total, unless the user asks for a split. ' +
   'If balancePending is true, the expense is saved and must not be saved again; the balance updates the next time the app changes that wallet.';
 
+export const expenseOutput = z.object({
+  id: z.string(),
+  date: z.string(),
+  amount: z.number(),
+  description: z.string(),
+  category: z.enum(CATEGORIES),
+  categoryLabel: z.string(),
+  wallet: z.string(),
+  notes: z.string(),
+  tags: z.array(z.string()),
+  mood: z.enum(MOODS),
+  moodContexts: z.array(z.string()),
+  satisfactionRating: z.number(),
+  necessityRating: z.number(),
+});
+
+export const walletOutput = z.object({
+  name: z.string(),
+  limit: z.number().nullable(),
+  spent: z.number().nullable(),
+  available: z.number().nullable(),
+});
+
 const outputSchema = z.object({
-  expense: z.object({
-    id: z.string(),
-    date: z.string(),
-    amount: z.number(),
-    description: z.string(),
-    category: z.enum(CATEGORIES),
-    categoryLabel: z.string(),
-    wallet: z.string(),
-    notes: z.string(),
-    tags: z.array(z.string()),
-    mood: z.enum(MOODS),
-    moodContexts: z.array(z.string()),
-    satisfactionRating: z.number(),
-    necessityRating: z.number(),
-  }),
-  wallet: z.object({
-    name: z.string(),
-    limit: z.number().nullable(),
-    spent: z.number().nullable(),
-    available: z.number().nullable(),
-  }),
+  expense: expenseOutput,
+  wallet: walletOutput,
   moodMissing: z.boolean(),
   balancePending: z.boolean(),
 });

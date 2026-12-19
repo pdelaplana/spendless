@@ -156,37 +156,55 @@ const expenseDate = z
     return parsed;
   });
 
+export const expenseFields = {
+  amount: z
+    .number()
+    .transform(roundMoney)
+    .pipe(z.number().min(0.01).max(MAX_AMOUNT))
+    .describe('Amount in the account currency, from 0.01 to 1000000000. Rounded to 2 decimals.'),
+  description: z.string().trim().min(3).max(100),
+  category: z
+    .enum(CATEGORIES)
+    .describe(
+      'need = Essentials, want = Rewards, rituals = Rituals, culture = Growth, connections = Connections, unexpected = Unexpected',
+    ),
+  date: expenseDate.optional(),
+  wallet: z.string().optional().describe('Wallet name. Omit for the default wallet.'),
+  notes: z.string().max(500).optional(),
+  tags: z
+    .array(z.string())
+    .max(10)
+    .transform(cleanTags)
+    .pipe(z.array(z.string().max(30)).max(3))
+    .optional()
+    .describe('At most 3 tags of at most 30 characters each.'),
+  mood: z.enum(MOODS).optional(),
+  moodContexts: z.array(z.enum(MOOD_CONTEXTS)).optional(),
+  satisfactionRating: z.number().int().min(0).max(5).optional(),
+  necessityRating: z.number().int().min(0).max(5).optional(),
+};
+
 export const expenseInput = z
-  .object({
-    amount: z
-      .number()
-      .transform(roundMoney)
-      .pipe(z.number().min(0.01).max(MAX_AMOUNT))
-      .describe('Amount in the account currency, from 0.01 to 1000000000. Rounded to 2 decimals.'),
-    description: z.string().trim().min(3).max(100),
-    category: z
-      .enum(CATEGORIES)
-      .describe(
-        'need = Essentials, want = Rewards, rituals = Rituals, culture = Growth, connections = Connections, unexpected = Unexpected',
-      ),
-    date: expenseDate.optional(),
-    wallet: z.string().optional().describe('Wallet name. Omit for the default wallet.'),
-    notes: z.string().max(500).optional(),
-    tags: z
-      .array(z.string())
-      .max(10)
-      .transform(cleanTags)
-      .pipe(z.array(z.string().max(30)).max(3))
-      .optional()
-      .describe('At most 3 tags of at most 30 characters each.'),
-    mood: z.enum(MOODS).optional(),
-    moodContexts: z.array(z.enum(MOOD_CONTEXTS)).optional(),
-    satisfactionRating: z.number().int().min(0).max(5).optional(),
-    necessityRating: z.number().int().min(0).max(5).optional(),
-  })
+  .object(expenseFields)
   .refine((input) => !input.moodContexts?.length || input.mood !== undefined, {
     path: ['moodContexts'],
     message: 'needs mood',
   });
 
 export type ExpenseInput = z.output<typeof expenseInput>;
+
+export const expenseUpdateInput = z
+  .object({
+    expenseId: z
+      .string()
+      .min(1)
+      .max(128)
+      .refine((id) => !id.includes('/'), 'must not contain /')
+      .describe('The id returned by add_expense or list_expenses.'),
+    ...z.object(expenseFields).partial().shape,
+  })
+  .refine((input) => Object.keys(input).some((key) => key !== 'expenseId'), {
+    message: 'Nothing to update.',
+  });
+
+export type ExpenseUpdateInput = z.output<typeof expenseUpdateInput>;

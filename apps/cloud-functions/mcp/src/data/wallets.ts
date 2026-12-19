@@ -9,25 +9,29 @@ export function resolveWallet(ctx: UserContext, name?: string): Wallet {
   if (!ctx.period) {
     throw new ToolMessage('Start a period in the Spendless app first.');
   }
+  return findWallet(ctx.wallets, name);
+}
+
+export function findWallet(wallets: Wallet[], name?: string): Wallet {
   const wanted = name?.trim();
   if (!wanted) {
-    const fallback = ctx.wallets.find((wallet) => wallet.isDefault);
+    const fallback = wallets.find((wallet) => wallet.isDefault);
     if (fallback) return fallback;
-    throw new ToolMessage(`No default wallet. Wallets: ${walletList(ctx.wallets)}`);
+    throw new ToolMessage(`No default wallet. Wallets: ${walletList(wallets)}`);
   }
-  const exact = ctx.wallets.filter((wallet) => wallet.name.trim() === wanted);
+  const exact = wallets.filter((wallet) => wallet.name.trim() === wanted);
   if (exact.length === 1) return exact[0];
   if (exact.length > 1) {
     throw new ToolMessage(`More than one wallet matches "${wanted}": ${walletList(exact)}`);
   }
-  const loose = ctx.wallets.filter(
+  const loose = wallets.filter(
     (wallet) => wallet.name.trim().toLowerCase() === wanted.toLowerCase(),
   );
   if (loose.length > 1) {
     throw new ToolMessage(`More than one wallet matches "${wanted}": ${walletList(loose)}`);
   }
   if (!loose[0]) {
-    throw new ToolMessage(`No wallet named "${wanted}". Wallets: ${walletList(ctx.wallets)}`);
+    throw new ToolMessage(`No wallet named "${wanted}". Wallets: ${walletList(wallets)}`);
   }
   return loose[0];
 }

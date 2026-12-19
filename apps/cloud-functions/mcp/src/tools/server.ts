@@ -2,6 +2,7 @@ import { McpServer, type McpServerFactory } from '@modelcontextprotocol/server';
 import { getAuth } from 'firebase-admin/auth';
 import { registerAddExpense } from './addExpense.js';
 import { registerAddExpenses } from './addExpenses.js';
+import { registerUpdateExpense } from './updateExpense.js';
 
 function registerWhoami(server: McpServer, uid: string) {
   server.registerTool(
@@ -27,5 +28,6 @@ export const buildServer: McpServerFactory = (ctx) => {
   registerWhoami(server, uid);
   registerAddExpense(server, uid);
   registerAddExpenses(server, uid);
+  registerUpdateExpense(server, uid);
   return server;
 };

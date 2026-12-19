@@ -52,6 +52,15 @@ export const toWallet = (id: string, data: Data): Wallet => ({
   spendingLimit: Number(data.spendingLimit ?? 0),
 });
 
+export async function loadPeriodWallets(uid: string, periodId: string): Promise<Wallet[]> {
+  const snapshot = await db
+    .collection(`accounts/${uid}/periods/${periodId}/wallets`)
+    .orderBy('isDefault', 'desc')
+    .orderBy('name', 'asc')
+    .get();
+  return snapshot.docs.map((doc) => toWallet(doc.id, doc.data()));
+}
+
 export async function loadContext(uid: string): Promise<UserContext> {
   const account = await db.collection('accounts').doc(uid).get();
   const data = account.data();
@@ -71,15 +80,7 @@ export async function loadContext(uid: string): Promise<UserContext> {
   const periodDoc = periods.docs[0];
   const period = periodDoc ? toPeriod(periodDoc.id, periodDoc.data()) : null;
 
-  let wallets: Wallet[] = [];
-  if (period) {
-    const snapshot = await db
-      .collection(`accounts/${uid}/periods/${period.id}/wallets`)
-      .orderBy('isDefault', 'desc')
-      .orderBy('name', 'asc')
-      .get();
-    wallets = snapshot.docs.map((doc) => toWallet(doc.id, doc.data()));
-  }
+  const wallets = period ? await loadPeriodWallets(uid, period.id) : [];
 
   return { uid, currency: String(data.currency ?? 'USD'), plan, historyStart, period, wallets };
 }
