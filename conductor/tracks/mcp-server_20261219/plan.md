@@ -99,7 +99,7 @@ The authorization server, token storage, the approval page, and an MCP endpoint 
   - If the client is unknown or the redirect address is not registered, `/oauth/authorize` returns a 400 HTML page and does not redirect. For each other error, it redirects to the redirect address with `error` and `state`.
   - Tests with `supertest`: the metadata has `registration_endpoint` and `client_id_metadata_document_supported: true`. An unregistered `redirect_uri` gives 400 and no `Location` header. A missing `code_challenge` redirects with `error=invalid_request`. A wrong `resource` redirects with `error=invalid_target`. A valid call redirects to the app URL with a request ID. The token route returns the JSON error `invalid_grant` with status 400. The 21st register call in one hour gets 429.
 
-- [ ] Task 1.6: Approval callables.
+- [x] Task 1.6: Approval callables. e1abc42
   - Create `src/oauth/callables.ts` with `onCall` functions. If `request.auth` is absent, each one throws `unauthenticated`.
     - `mcpGetAuthorizationRequest({ requestId })` returns `{ clientName, redirectHost }`. An expired, used or unknown request throws `not-found`.
     - `mcpDecideAuthorization({ requestId, approve })` returns `{ redirectUrl }`. For approve, the URL has `code` and `state`. For deny, it deletes the request and the URL has `error=access_denied` and `state`.
