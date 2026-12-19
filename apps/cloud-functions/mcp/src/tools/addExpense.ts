@@ -5,7 +5,7 @@ import { loadContext } from '../data/context.js';
 import { buildSpendDoc, saveSpend, toExpense } from '../data/spending.js';
 import { recomputeWalletBalance, resolveWallet, walletSummary } from '../data/wallets.js';
 import { ToolMessage, toToolResult } from './errors.js';
-import { CATEGORIES, MOODS, expenseInput } from './schemas.js';
+import { MOODS, expenseInput } from './schemas.js';
 
 const description =
   'Saves one expense into the current spending period. ' +
@@ -19,7 +19,7 @@ export const expenseOutput = z.object({
   date: z.string(),
   amount: z.number(),
   description: z.string(),
-  category: z.enum(CATEGORIES),
+  category: z.string(),
   categoryLabel: z.string(),
   wallet: z.string(),
   notes: z.string(),

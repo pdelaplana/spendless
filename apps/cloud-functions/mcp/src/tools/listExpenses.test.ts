@@ -377,7 +377,7 @@ describe('list_expenses date range', () => {
     expect([...(wallets?.[2] as string[])].sort()).toEqual(['v2', 'w2']);
   });
 
-  it('skips periods outside the range but keeps open ones', async () => {
+  it('reads the wallets of closed periods outside the range too', async () => {
     seedPeriods();
     db.table('accounts/u1/periods').set('p-old', {
       name: 'Old',
@@ -386,13 +386,44 @@ describe('list_expenses date range', () => {
       closedAt: ts('2026-02-01T00:00:00Z'),
     });
     wallet('p-old', 'o1', 'Fun');
-    add('old', { date: ts('2026-01-10T12:00:00Z'), periodId: 'p-old', walletId: 'o1' });
     add('dec', { date: ts('2026-12-02T12:00:00Z'), walletId: 'w2' });
     spyOnSpending();
     const result = await run({ from: '2026-11-01', walletName: 'Fun' });
     expect(ids(result)).toEqual(['dec']);
     const wallets = queries[0].filters.find(([field]) => field === 'walletId');
-    expect([...(wallets?.[2] as string[])].sort()).toEqual(['v2', 'w2']);
+    expect([...(wallets?.[2] as string[])].sort()).toEqual(['o1', 'v2', 'w2']);
+  });
+
+  it('returns a statement line dated inside the range but stored under a closed period', async () => {
+    seedPeriods();
+    db.table('accounts/u1/periods').set('p-old', {
+      name: 'Old',
+      startAt: ts('2026-01-01T00:00:00Z'),
+      endAt: ts('2026-01-31T00:00:00Z'),
+      closedAt: ts('2026-02-01T00:00:00Z'),
+    });
+    wallet('p-old', 'o1', 'Fun');
+    add('line', { date: ts('2026-11-20T12:00:00Z'), periodId: 'p-old', walletId: 'o1' });
+    const result = await run({ from: '2026-11-01', to: '2026-11-30', walletName: 'Fun' });
+    expect(ids(result)).toEqual(['line']);
+  });
+
+  it('reads the wallets of the 60 newest periods only', async () => {
+    seed();
+    for (let i = 0; i < 61; i++) {
+      const start = new Date(Date.UTC(2020, 0, 1) + i * DAY).toISOString();
+      db.table('accounts/u1/periods').set(`old${i}`, {
+        name: `Old ${i}`,
+        startAt: ts(start),
+        endAt: ts(start),
+        closedAt: ts(start),
+      });
+      wallet(`old${i}`, `ow${i}`, `Wallet ${i}`);
+    }
+    const oldest = await run({ from: '2026-12-01', walletName: 'Wallet 0' });
+    expect(oldest.isError).toBe(true);
+    const sixtieth = await run({ from: '2026-12-01', walletName: 'Wallet 2' });
+    expect(sixtieth.isError).toBeUndefined();
   });
 
   it('lists the distinct wallet names found when none matches', async () => {
@@ -538,6 +569,10 @@ describe('list_expenses paging', () => {
       Buffer.from('a/b').toString('base64url'),
       Buffer.from('x'.repeat(129)).toString('base64url'),
       Buffer.from('missing').toString('base64url'),
+      Buffer.from('.').toString('base64url'),
+      Buffer.from('..').toString('base64url'),
+      Buffer.from('__x__').toString('base64url'),
+      Buffer.from('__name__').toString('base64url'),
     ]) {
       const result = await run({ cursor });
       expect(result.isError).toBe(true);
@@ -576,5 +611,44 @@ describe('list_expenses stored data', () => {
       necessityRating: 0,
     });
     expect(() => config.outputSchema.parse(result.structuredContent)).not.toThrow();
+  });
+});
+
+describe('list_expenses tolerance of old data', () => {
+  it('returns every expense of a page that holds a legacy document', async () => {
+    seed();
+    add('new', { date: ts('2026-12-03T12:00:00Z') });
+    db.table('accounts/u1/spending').set('legacy', {
+      accountId: 'u1',
+      periodId: 'p1',
+      walletId: 'w1',
+      date: ts('2026-12-02T12:00:00Z'),
+      category: 'misc',
+      amount: 5,
+      description: 'Old one',
+    });
+    const result = await run();
+    expect(ids(result)).toEqual(['new', 'legacy']);
+    expect(result.structuredContent?.expenses[1]).toMatchObject({
+      category: 'misc',
+      categoryLabel: 'misc',
+      notes: '',
+      tags: [],
+      mood: 'neutral',
+      moodContexts: [],
+      satisfactionRating: 0,
+      necessityRating: 0,
+    });
+    expect(() => config.outputSchema.parse(result.structuredContent)).not.toThrow();
+  });
+
+  it('keeps the label of a known category', async () => {
+    seed();
+    add('known', { category: 'culture' });
+    const result = await run();
+    expect(result.structuredContent?.expenses[0]).toMatchObject({
+      category: 'culture',
+      categoryLabel: 'Growth',
+    });
   });
 });

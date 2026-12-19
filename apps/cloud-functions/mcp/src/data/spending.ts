@@ -1,7 +1,7 @@
 import { Timestamp } from 'firebase-admin/firestore';
 import { db } from '../firebase.js';
 import { ToolMessage } from '../tools/errors.js';
-import { CATEGORY_LABELS, type Category, type ExpenseInput } from '../tools/schemas.js';
+import { CATEGORY_LABELS, type Category, type ExpenseInput, MOODS } from '../tools/schemas.js';
 import type { UserContext, Wallet } from './context.js';
 
 export type SpendDoc = {
@@ -31,7 +31,7 @@ export type Expense = {
   date: string;
   amount: number;
   description: string;
-  category: Category;
+  category: string;
   categoryLabel: string;
   wallet: string;
   notes: string;
@@ -78,20 +78,27 @@ export async function saveSpend(uid: string, doc: SpendDoc): Promise<SavedExpens
   return { id: ref.id, doc };
 }
 
-export function toExpense(id: string, doc: SpendDoc, walletNames: Record<string, string>): Expense {
+export function toExpense(
+  id: string,
+  doc: Partial<SpendDoc>,
+  walletNames: Record<string, string>,
+): Expense {
+  const category = String(doc.category ?? '');
   return {
     id,
-    date: doc.date.toDate().toISOString(),
-    amount: doc.amount,
-    description: doc.description,
-    category: doc.category,
-    categoryLabel: CATEGORY_LABELS[doc.category],
-    wallet: walletNames[doc.walletId] ?? '',
-    notes: doc.notes,
-    tags: doc.tags,
-    mood: doc.emotionalState,
-    moodContexts: doc.emotionalContext,
-    satisfactionRating: doc.satisfactionRating,
-    necessityRating: doc.necessityRating,
+    date: (doc.date as Timestamp).toDate().toISOString(),
+    amount: doc.amount as number,
+    description: doc.description as string,
+    category,
+    categoryLabel: CATEGORY_LABELS[category as Category] ?? category,
+    wallet: walletNames[doc.walletId as string] ?? '',
+    notes: doc.notes ?? '',
+    tags: doc.tags ?? [],
+    mood: MOODS.includes(doc.emotionalState as (typeof MOODS)[number])
+      ? (doc.emotionalState as string)
+      : 'neutral',
+    moodContexts: doc.emotionalContext ?? [],
+    satisfactionRating: doc.satisfactionRating ?? 0,
+    necessityRating: doc.necessityRating ?? 0,
   };
 }

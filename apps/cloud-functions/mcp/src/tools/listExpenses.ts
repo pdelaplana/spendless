@@ -6,7 +6,7 @@ import { type SpendDoc, toExpense } from '../data/spending.js';
 import { db } from '../firebase.js';
 import { expenseOutput } from './addExpense.js';
 import { ToolMessage, toToolResult } from './errors.js';
-import { CATEGORIES, MOODS, parseExpenseDate } from './schemas.js';
+import { CATEGORIES, parseExpenseDate } from './schemas.js';
 
 const description =
   'Lists expenses, newest first. With no dates it lists the current period; use from and to to read other dates, for example to compare a bank statement with the app. ' +
@@ -16,6 +16,7 @@ const HISTORY_NOTE = 'History older than 30 days needs premium.';
 const NO_PERIOD_NOTE = 'No open period. Give a date range to read older expenses.';
 const BAD_CURSOR = 'Invalid cursor. Start again without a cursor.';
 const MAX_WALLET_IDS = 30;
+const MAX_WALLET_PERIODS = 60;
 const DATE_ONLY = /^\d{4}-\d{2}-\d{2}$/;
 
 const rangeDate = (edge: 'start' | 'end') =>
@@ -67,37 +68,27 @@ const encodeCursor = (id: string) => Buffer.from(id, 'utf8').toString('base64url
 const decodeCursor = (cursor: string) => {
   const id = Buffer.from(cursor, 'base64url').toString('utf8');
   const valid =
-    id.length >= 1 && id.length <= 128 && !id.includes('/') && encodeCursor(id) === cursor;
+    id.length >= 1 &&
+    id.length <= 128 &&
+    !id.includes('/') &&
+    id !== '.' &&
+    id !== '..' &&
+    !/^__.*__$/.test(id) &&
+    encodeCursor(id) === cursor;
   if (!valid) throw new ToolMessage(BAD_CURSOR);
   return id;
 };
 
-const normalize = (doc: Partial<SpendDoc>): SpendDoc =>
-  ({
-    ...doc,
-    notes: doc.notes ?? '',
-    tags: doc.tags ?? [],
-    emotionalState: MOODS.includes(doc.emotionalState as (typeof MOODS)[number])
-      ? doc.emotionalState
-      : 'neutral',
-    emotionalContext: doc.emotionalContext ?? [],
-    satisfactionRating: doc.satisfactionRating ?? 0,
-    necessityRating: doc.necessityRating ?? 0,
-  }) as SpendDoc;
-
 const sameName = (wallet: Wallet, wanted: string) =>
   wallet.name.trim().toLowerCase() === wanted.toLowerCase();
 
-const toDate = (value: unknown) => (value as { toDate: () => Date }).toDate();
-
-async function loadRangeWallets(uid: string, lower: Date | null, upper: Date | null) {
-  const periods = await db.collection(`accounts/${uid}/periods`).orderBy('startAt', 'desc').get();
-  const wanted = periods.docs.filter((doc) => {
-    const data = doc.data();
-    if (data.closedAt == null) return true;
-    return (!upper || toDate(data.startAt) <= upper) && (!lower || toDate(data.endAt) >= lower);
-  });
-  const lists = await Promise.all(wanted.map((doc) => loadPeriodWallets(uid, doc.id)));
+async function loadRangeWallets(uid: string) {
+  const periods = await db
+    .collection(`accounts/${uid}/periods`)
+    .orderBy('startAt', 'desc')
+    .limit(MAX_WALLET_PERIODS)
+    .get();
+  const lists = await Promise.all(periods.docs.map((doc) => loadPeriodWallets(uid, doc.id)));
   return lists.flat();
 }
 
@@ -142,9 +133,7 @@ export function registerListExpenses(server: McpServer, uid: string) {
         let walletIds: string[] | null = null;
         if (input.walletName !== undefined) {
           const wanted = input.walletName.trim();
-          const candidates = ranged
-            ? await loadRangeWallets(uid, lower, input.to ?? null)
-            : ctx.wallets;
+          const candidates = ranged ? await loadRangeWallets(uid) : ctx.wallets;
           for (const wallet of candidates) walletNames[wallet.id] = wallet.name;
           walletIds = candidates.filter((wallet) => sameName(wallet, wanted)).map((w) => w.id);
           if (walletIds.length === 0) {
@@ -172,7 +161,7 @@ export function registerListExpenses(server: McpServer, uid: string) {
         const snapshot = await query.limit(input.limit + 1).get();
 
         const page = snapshot.docs.slice(0, input.limit);
-        const docs = page.map((doc) => ({ id: doc.id, doc: normalize(doc.data() as SpendDoc) }));
+        const docs = page.map((doc) => ({ id: doc.id, doc: doc.data() as SpendDoc }));
 
         const unknownPeriods = new Set(
           docs.filter(({ doc }) => !(doc.walletId in walletNames)).map(({ doc }) => doc.periodId),
