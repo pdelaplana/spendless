@@ -32,6 +32,7 @@
 - **Monorepo Architecture:** npm workspaces mapping:
   - `apps/mobile-pwa` (React PWA client)
   - `apps/cloud-functions/functions` (Firebase Cloud Functions)
+  - `apps/cloud-functions/mcp` (MCP server and OAuth authorization server, second Cloud Functions codebase)
   - `apps/website` (Static landing page & blog)
   - `packages/shared` (Shared domain types & utils)
 - **Linting & Formatting:** [Biome](https://biomejs.dev/)
@@ -41,3 +42,11 @@
   - **E2E Testing:** [Cypress](https://www.cypress.io/)
 - **CI/CD:** [GitHub Actions](https://github.com/features/actions) for automated deployments to Firebase Hosting.
 - **Localization:** [i18next](https://www.i18next.com/) with [react-i18next](https://react.i18next.com/)
+
+## MCP Server
+- **Codebase:** `apps/cloud-functions/mcp` (package `spendless-mcp`, ESM, TypeScript 5, Node 22), a second Cloud Functions codebase separate from `functions`.
+- **MCP SDK:** `@modelcontextprotocol/server`, `@modelcontextprotocol/express` and `@modelcontextprotocol/node`.
+- **HTTP:** Express 5. **Validation:** zod 4.
+- **Testing:** Vitest for this codebase (the `functions` codebase keeps Jest).
+- **Hosting:** a third Firebase Hosting site serves the MCP public URL.
+- **Note (2026-12-19):** The MCP codebase is added as an npm workspace. The SDK is not added to `apps/cloud-functions/functions`.
