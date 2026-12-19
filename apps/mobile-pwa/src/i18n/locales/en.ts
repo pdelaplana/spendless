@@ -266,6 +266,23 @@ export default {
       title: '{{title}} - {{appName}}',
       defaultTitle: '{{appName}} - A mindful spending tracker',
     },
+    connectAssistant: {
+      title: 'Connect an assistant',
+      heading: '{{name}} wants to connect to Spendless',
+      destination: 'Access goes to {{host}}',
+      accessTitle: 'What this allows',
+      accessRead: 'Read your expenses and your progress',
+      accessWrite: 'Add and edit expenses',
+      accessNoDelete: 'It cannot delete expenses',
+      dataNotice: 'Your spending data goes to the company that operates this assistant.',
+      approve: 'Approve',
+      deny: 'Deny',
+      expiredTitle: 'This request expired',
+      expiredBody: 'Start the connection again from your assistant.',
+      errorBody: 'Something went wrong. Try again.',
+      retry: 'Try again',
+      backToApp: 'Back to Spendless',
+    },
     subscription: {
       // Tier names
       essentialsTier: 'Spendless Essentials',

@@ -1,7 +1,8 @@
 import { type UserRole, useAuth } from '@/providers/auth';
 import { IonLoading } from '@ionic/react';
 import type React from 'react';
-import { Redirect, Route, type RouteProps } from 'react-router-dom';
+import { Redirect, Route, type RouteProps, useLocation } from 'react-router-dom';
+import { savePostSignInRedirect } from './postSignInRedirect';
 import { ROUTES } from './routes.constants';
 
 interface IProtectedRouteProps extends RouteProps {
@@ -17,6 +18,7 @@ const ProtectedRoute: React.FC<IProtectedRouteProps> = ({
   ...rest
 }) => {
   const { isAuthenticated, authStateLoading } = useAuth();
+  const location = useLocation();
 
   console.debug('ProtectedRoute state:', {
     isAuthenticated,
@@ -32,6 +34,7 @@ const ProtectedRoute: React.FC<IProtectedRouteProps> = ({
   // Check if the user is authenticated and has the required roles
   if (!isAuthenticated) {
     console.debug('Not authenticated, redirecting to:', fallbackPath);
+    savePostSignInRedirect(location.pathname + location.search);
     return <Redirect to={fallbackPath} />;
   }
 

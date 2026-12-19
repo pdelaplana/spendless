@@ -192,6 +192,23 @@ export default {
       title: '{{title}} - {{appName}}',
       defaultTitle: '{{appName}} - Um rastreador de gastos consciente',
     },
+    connectAssistant: {
+      title: 'Conectar um assistente',
+      heading: '{{name}} quer se conectar ao Spendless',
+      destination: 'O acesso vai para {{host}}',
+      accessTitle: 'O que isto permite',
+      accessRead: 'Ler suas despesas e seu progresso',
+      accessWrite: 'Adicionar e editar despesas',
+      accessNoDelete: 'Ele não pode excluir despesas',
+      dataNotice: 'Seus dados de gastos vão para a empresa que opera este assistente.',
+      approve: 'Aprovar',
+      deny: 'Recusar',
+      expiredTitle: 'Este pedido expirou',
+      expiredBody: 'Inicie a conexão novamente a partir do seu assistente.',
+      errorBody: 'Algo deu errado. Tente novamente.',
+      retry: 'Tentar novamente',
+      backToApp: 'Voltar ao Spendless',
+    },
     subscription: {
       // Tier names
       essentialsTier: 'Spendless Essentials',

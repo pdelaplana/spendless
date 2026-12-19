@@ -2,6 +2,7 @@ import { SpendlessLogo } from '@/components/brand';
 import InputFormField from '@/components/forms/fields/InputFormField';
 import { ActionButton, Gap } from '@/components/shared';
 import { StyledIonCard } from '@/components/ui';
+import { takePostSignInRedirect } from '@/routes/postSignInRedirect';
 import { ROUTES } from '@/routes/routes.constants';
 import AuthPageLayout from '@components/layouts/AuthPageLayout';
 import {
@@ -116,9 +117,10 @@ const SigninPage: React.FC = () => {
 
   useEffect(() => {
     if (isAuthenticated && !isSigningIn && !isSigningInWithGoogle) {
-      window.history.pushState(null, '', ROUTES.ROOT);
+      const target = takePostSignInRedirect() ?? ROUTES.ROOT;
+      window.history.pushState(null, '', target);
 
-      push(ROUTES.ROOT, 'root', 'replace');
+      push(target, 'root', 'replace');
     }
   }, [isAuthenticated, isSigningIn, isSigningInWithGoogle, push]);
 

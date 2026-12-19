@@ -29,5 +29,6 @@ export const ROUTES = {
   SUBSCRIPTION_SUCCESS: '/subscription/success',
   SUBSCRIPTION_CANCEL: '/subscription/cancel',
   FEEDBACK: '/feedback',
+  CONNECT_AUTHORIZE: '/connect/authorize',
   NOT_FOUND: '*',
 } as const;
