@@ -5,25 +5,41 @@ import { type Wallet, loadContext } from '../data/context.js';
 import { type SpendDoc, buildSpendDoc, toExpense } from '../data/spending.js';
 import { recomputeWalletBalance, resolveWallet, walletSummary } from '../data/wallets.js';
 import { db } from '../firebase.js';
-import { ToolMessage } from './errors.js';
+import { TOO_OLD, ToolMessage } from './errors.js';
 import { guarded } from './guard.js';
-import { CATEGORIES, MOODS, expenseInput } from './schemas.js';
+import {
+  CATEGORIES,
+  MOODS,
+  MOOD_RULE,
+  expenseDate,
+  expenseFields,
+  hasMoodForContexts,
+  strictFields,
+  unknownFields,
+} from './schemas.js';
 
 const MAX_LINES = 100;
-const TOO_OLD = 'Older than 30 days. Older history needs premium.';
 
 const description =
   'Saves several expenses at once into the current spending period. Use it only for statement lines that the user approved. ' +
+  'Each line has the fields amount, description, category, date, wallet, notes, tags, mood, moodContexts, satisfactionRating and necessityRating, as in add_expense. ' +
   'Every line needs a date and keeps it, also when it is before the start of the period. ' +
   'Before you call it, show the user the list of lines to add and wait for approval. ' +
   'Tag each line as for one expense, with at most 3 tags. ' +
   'Do not ask how each purchase felt. ' +
   'If a wallet has balancePending true, its lines are saved and must not be saved again; the balance updates the next time the app changes that wallet.';
 
-const lineSchema = expenseInput.required({ date: true });
+const lineFields = { ...expenseFields, date: expenseDate };
 
+const lineSchema = strictFields(lineFields).refine(hasMoodForContexts, MOOD_RULE);
+
+const { $schema: _schema, ...publishedLine } = z.toJSONSchema(z.object(lineFields).partial(), {
+  io: 'input',
+});
+
+// Each line is checked in the handler, so one bad line is skipped and does not refuse the call.
 const inputSchema = z.object({
-  expenses: z.array(z.unknown()).min(1).max(MAX_LINES),
+  expenses: z.array(z.unknown().meta(publishedLine)).min(1).max(MAX_LINES),
 });
 
 const outputSchema = z.object({
@@ -57,11 +73,13 @@ const outputSchema = z.object({
 });
 
 const reasonFor = (error: z.ZodError) => {
+  const unknown = error.issues.find((issue) => issue.code === 'unrecognized_keys');
+  if (unknown) return unknownFields(unknown.keys);
   const issue = error.issues[0];
   const field = issue.path.join('.');
   const raw = issue as { code: string; origin?: string; minimum?: unknown; maximum?: unknown };
   let text = issue.message;
-  if (raw.code === 'invalid_type' && issue.message.includes('received undefined')) {
+  if (raw.code === 'invalid_type' && issue.input === undefined) {
     text = 'is required';
   } else if (raw.code === 'too_small' && raw.origin === 'string') {
     text = `must have at least ${raw.minimum} characters`;
@@ -92,7 +110,7 @@ export function registerAddExpenses(server: McpServer, uid: string) {
       },
     },
     (input) =>
-      guarded(uid, async () => {
+      guarded(uid, 'add_expenses', async () => {
         const ctx = await loadContext(uid);
         const period = ctx.period;
         if (!period) {
@@ -105,7 +123,7 @@ export function registerAddExpenses(server: McpServer, uid: string) {
         const walletsById = new Map<string, Wallet>();
 
         input.expenses.forEach((raw, index) => {
-          const parsed = lineSchema.safeParse(raw);
+          const parsed = lineSchema.safeParse(raw, { reportInput: true });
           if (!parsed.success) {
             skipped.push({ index, reason: reasonFor(parsed.error) });
             return;

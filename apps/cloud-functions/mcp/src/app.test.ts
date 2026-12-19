@@ -268,10 +268,74 @@ describe('tool rate limit', () => {
     const db = fake.current as FakeFirestore;
     db.runTransaction = () => Promise.reject(new Error('firestore down'));
     const res = await callTool(token, 'list_tags', {});
-    expect(payload(res.body).error ?? payload(res.body).result?.isError).toBeTruthy();
-    expect(payload(res.body).result?.content?.[0]?.text).not.toBe(
-      'Finish setup in the Spendless app first.',
+    expect(payload(res.body).result).toEqual({
+      content: [{ type: 'text', text: 'Something went wrong. Try again later.' }],
+      isError: true,
+    });
+  });
+});
+
+describe('add_expenses through the app', () => {
+  const LINE_FIELDS = [
+    'amount',
+    'description',
+    'category',
+    'date',
+    'wallet',
+    'notes',
+    'tags',
+    'mood',
+    'moodContexts',
+    'satisfactionRating',
+    'necessityRating',
+  ];
+
+  const seedAccount = () => {
+    const db = fake.current as FakeFirestore;
+    db.table('accounts').set('user-1', { onboardingCompleted: true, currency: 'EUR' });
+    db.table('accounts/user-1/periods').set('p1', {
+      name: 'P',
+      startAt: Timestamp.fromMillis(Date.now() - 5 * 86_400_000),
+      endAt: Timestamp.fromMillis(Date.now() + 25 * 86_400_000),
+      closedAt: null,
+    });
+    db.table('accounts/user-1/periods/p1/wallets').set('w1', {
+      name: 'Default Wallet',
+      isDefault: true,
+      spendingLimit: 0,
+      currentBalance: 0,
+    });
+    return db;
+  };
+
+  it('publishes the line fields in the listed input schema', async () => {
+    const token = await issueToken();
+    const res = await rpc(token, listTools);
+    const tool = payload(res.body).result.tools.find(
+      (t: { name: string }) => t.name === 'add_expenses',
     );
+    const items = tool.inputSchema.properties.expenses.items;
+    expect(Object.keys(items.properties)).toEqual(LINE_FIELDS);
+    expect(items.properties.category.enum).toContain('need');
+    expect(items.required).toBeUndefined();
+  });
+
+  it('skips a line with an unknown field and saves the others without refusing the call', async () => {
+    const db = seedAccount();
+    const token = await issueToken();
+    const date = new Date(Date.now() - 2 * 86_400_000).toISOString().slice(0, 10);
+    const line = { amount: 5, description: 'Lunch', category: 'want', date };
+    const res = await callTool(token, 'add_expenses', {
+      expenses: [{ ...line, walletName: 'Fun' }, line, { ...line, amount: 'five' }],
+    });
+    const result = payload(res.body).result;
+    expect(result.isError).toBeUndefined();
+    expect(result.structuredContent.skipped).toEqual([
+      { index: 0, reason: 'Unknown field: walletName.' },
+      { index: 2, reason: expect.stringMatching(/^amount: /) },
+    ]);
+    expect(result.structuredContent.saved).toHaveLength(1);
+    expect(db.table('accounts/user-1/spending').size).toBe(1);
   });
 });
 

@@ -123,7 +123,9 @@ export const parseExpenseDate = (value: string): Date | null => {
 };
 
 const MAX_AMOUNT = 1_000_000_000;
-const DAY_MS = 24 * 60 * 60 * 1000;
+const HOUR_MS = 60 * 60 * 1000;
+const DAY_MS = 24 * HOUR_MS;
+const LOCAL_TODAY_AHEAD_MS = 14 * HOUR_MS;
 
 const withinWindow = (date: Date) => {
   const now = Date.now();
@@ -132,10 +134,18 @@ const withinWindow = (date: Date) => {
   return date.getTime() <= now + 2 * DAY_MS && date.getTime() >= oldest.getTime();
 };
 
-const expenseDate = z
+// 12:00 UTC of the user's local today can still be ahead of now; storing it would count as scheduled.
+const storedInstant = (value: string, parsed: Date) => {
+  const now = Date.now();
+  const ahead = parsed.getTime() - now;
+  if (DATE_ONLY.test(value) && ahead > 0 && ahead <= LOCAL_TODAY_AHEAD_MS) return new Date(now);
+  return parsed;
+};
+
+export const expenseDate = z
   .string()
   .describe(
-    'Local date of the purchase as YYYY-MM-DD, or a full ISO 8601 date-time with offset. Must be within the last 5 years and not more than 2 days ahead. Omit for now.',
+    'Local date of the purchase as YYYY-MM-DD, or a full ISO 8601 date-time with offset. Must be within the last 5 years and at most 2 days ahead. Omit for now.',
   )
   .transform((value, ctx) => {
     const parsed = parseExpenseDate(value);
@@ -149,11 +159,11 @@ const expenseDate = z
     if (!withinWindow(parsed)) {
       ctx.addIssue({
         code: 'custom',
-        message: 'must be within the last 5 years and not in the future',
+        message: 'must be within the last 5 years and at most 2 days ahead',
       });
       return z.NEVER;
     }
-    return parsed;
+    return storedInstant(value, parsed);
   });
 
 export const expenseFields = {
@@ -184,27 +194,33 @@ export const expenseFields = {
   necessityRating: z.number().int().min(0).max(5).optional(),
 };
 
-export const expenseInput = z
-  .object(expenseFields)
-  .refine((input) => !input.moodContexts?.length || input.mood !== undefined, {
-    path: ['moodContexts'],
-    message: 'needs mood',
+export const unknownFields = (keys: string[]) =>
+  `Unknown field${keys.length > 1 ? 's' : ''}: ${keys.join(', ')}.`;
+
+export const strictFields = <T extends z.ZodRawShape>(shape: T) =>
+  z.strictObject(shape, {
+    error: (issue) => (issue.code === 'unrecognized_keys' ? unknownFields(issue.keys) : undefined),
   });
+
+export const hasMoodForContexts = (input: { mood?: Mood; moodContexts?: string[] }) =>
+  !input.moodContexts?.length || input.mood !== undefined;
+
+export const MOOD_RULE = { path: ['moodContexts'], message: 'needs mood' };
+
+export const expenseInput = strictFields(expenseFields).refine(hasMoodForContexts, MOOD_RULE);
 
 export type ExpenseInput = z.output<typeof expenseInput>;
 
-export const expenseUpdateInput = z
-  .object({
-    expenseId: z
-      .string()
-      .min(1)
-      .max(128)
-      .refine((id) => !id.includes('/') && id !== '.' && id !== '..', 'invalid expense id')
-      .describe('The id returned by add_expense or list_expenses.'),
-    ...z.object(expenseFields).partial().shape,
-  })
-  .refine((input) => Object.keys(input).some((key) => key !== 'expenseId'), {
-    message: 'Nothing to update.',
-  });
+export const expenseUpdateInput = strictFields({
+  expenseId: z
+    .string()
+    .min(1)
+    .max(128)
+    .refine((id) => !id.includes('/') && id !== '.' && id !== '..', 'invalid expense id')
+    .describe('The id returned by add_expense or list_expenses.'),
+  ...z.object(expenseFields).partial().shape,
+}).refine((input) => Object.keys(input).some((key) => key !== 'expenseId'), {
+  message: 'Nothing to update.',
+});
 
 export type ExpenseUpdateInput = z.output<typeof expenseUpdateInput>;

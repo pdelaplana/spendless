@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { loadContext } from '../data/context.js';
 import { buildSpendDoc, saveSpend, toExpense } from '../data/spending.js';
 import { recomputeWalletBalance, resolveWallet, walletSummary } from '../data/wallets.js';
-import { ToolMessage } from './errors.js';
+import { TOO_OLD, ToolMessage } from './errors.js';
 import { guarded } from './guard.js';
 import { expenseInput } from './schemas.js';
 
@@ -64,11 +64,14 @@ export function registerAddExpense(server: McpServer, uid: string) {
       },
     },
     (input) =>
-      guarded(uid, async () => {
+      guarded(uid, 'add_expense', async () => {
         const ctx = await loadContext(uid);
         const period = ctx.period;
         if (!period) {
           throw new ToolMessage('Start a period in the Spendless app first.');
+        }
+        if (input.date && ctx.historyStart && input.date < ctx.historyStart) {
+          throw new ToolMessage(TOO_OLD);
         }
         const wallet = resolveWallet(ctx, input.wallet);
         const doc = buildSpendDoc(ctx, wallet, input, new Date());

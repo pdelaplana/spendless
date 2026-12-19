@@ -56,7 +56,7 @@ const amountOf = (value: unknown) => (typeof value === 'number' ? value : 0);
 async function currentTotals(uid: string, period: Period, historyStart: Date | null, now: Date) {
   let query: Query = db.collection(`accounts/${uid}/spending`).where('periodId', '==', period.id);
   if (historyStart) query = query.where('date', '>=', historyStart);
-  const snapshot = await query.get();
+  const snapshot = await query.orderBy('date', 'desc').get();
 
   let spent = 0;
   let scheduled = 0;
@@ -124,7 +124,7 @@ export function registerGetProgress(server: McpServer, uid: string) {
       annotations: { title: 'Get progress', readOnlyHint: true, openWorldHint: false },
     },
     () =>
-      guarded(uid, async () => {
+      guarded(uid, 'get_progress', async () => {
         const ctx = await loadContext(uid);
         const { period, plan, currency } = ctx;
         const now = new Date();

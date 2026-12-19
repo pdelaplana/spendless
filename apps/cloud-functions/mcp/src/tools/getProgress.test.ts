@@ -18,6 +18,7 @@ vi.mock('../firebase.js', () => ({
 }));
 
 import { registerGetProgress } from './getProgress.js';
+import { expenseInput } from './schemas.js';
 
 const NOW = new Date('2026-12-10T09:30:00Z');
 const DAY = 24 * 60 * 60 * 1000;
@@ -334,6 +335,63 @@ describe('get_progress free plan', () => {
       note: HISTORY_NOTE,
     });
     expect(progress.categories).toEqual([{ category: 'want', label: 'Rewards', total: 30 }]);
+  });
+
+  it('orders the current period query by date descending for both plans', async () => {
+    for (const premium of [false, true]) {
+      db = new FakeFirestore();
+      fake.current = db;
+      account(premium);
+      period('p1', daysAgo(10));
+      const queries: Array<{ filters: unknown[]; orders: unknown[] }> = [];
+      const original = db.collection.bind(db);
+      db.collection = (name: string) => {
+        const collection = original(name);
+        if (name !== 'accounts/u1/spending') return collection;
+        const record = { filters: [] as unknown[], orders: [] as unknown[] };
+        const where = collection.where.bind(collection);
+        const orderBy = collection.orderBy.bind(collection);
+        const get = collection.get.bind(collection);
+        collection.where = (field, op, value) => {
+          record.filters.push([field, op]);
+          return where(field, op, value);
+        };
+        collection.orderBy = (field, direction) => {
+          record.orders.push([field, direction]);
+          return orderBy(field, direction);
+        };
+        collection.get = () => {
+          queries.push(record);
+          return get();
+        };
+        return collection;
+      };
+      await run();
+      expect(queries).toEqual([
+        {
+          filters: premium
+            ? [['periodId', '==']]
+            : [
+                ['periodId', '=='],
+                ['date', '>='],
+              ],
+          orders: [['date', 'desc']],
+        },
+      ]);
+    }
+  });
+
+  it('counts a date-only expense of today as spent before 12:00 UTC', async () => {
+    account(false);
+    period('p1', daysAgo(10));
+    const { date } = expenseInput.parse({
+      amount: 12,
+      description: 'Lunch',
+      category: 'want',
+      date: '2026-12-10',
+    });
+    spend('today', 12, (date as Date).toISOString());
+    expect(await run()).toMatchObject({ spent: 12, scheduled: 0 });
   });
 
   it('adds no note when the period began within 30 days', async () => {

@@ -483,6 +483,15 @@ describe('list_expenses free plan', () => {
     expect(queries[0].filters[0]).toEqual(['date', '>=', new Date(NOW.getTime() - 30 * DAY)]);
   });
 
+  it('adds the note when only to is given, since the floor applies', async () => {
+    seed(false);
+    add('recent', { date: ts(daysAgo(5)) });
+    add('old', { date: ts(daysAgo(40)) });
+    const result = await run({ to: '2026-12-31' });
+    expect(ids(result)).toEqual(['recent']);
+    expect(result.structuredContent?.note).toBe(HISTORY_NOTE);
+  });
+
   it('adds no note when from is inside the window', async () => {
     seed(false);
     add('recent', { date: ts(daysAgo(5)) });

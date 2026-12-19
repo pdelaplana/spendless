@@ -36,6 +36,12 @@ describe('SERVER_INSTRUCTIONS', () => {
     expect(section('Statement file')).not.toContain('one time');
   });
 
+  it('widens the list_expenses range by the 3 days that matching allows', () => {
+    expect(section('Statement file')).toContain(
+      'from 3 days before the first date of the file to 3 days after its last date',
+    );
+  });
+
   it('tells the assistant where to read the currency', () => {
     expect(section('Statement file')).toMatch(/get_progress \(currency\)/);
   });

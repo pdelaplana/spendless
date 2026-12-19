@@ -24,7 +24,9 @@ vi.mock('../firebase.js', () => ({
 import { registerAddExpense } from './addExpense.js';
 
 const NOW = new Date('2026-12-10T09:30:00Z');
+const DAY = 24 * 60 * 60 * 1000;
 const ts = (iso: string) => Timestamp.fromDate(new Date(iso));
+const daysAgo = (days: number) => new Date(NOW.getTime() - days * DAY).toISOString();
 
 type Handler = (input: unknown) => Promise<{
   isError?: boolean;
@@ -272,19 +274,49 @@ describe('add_expense', () => {
     expect(spending()).toEqual([]);
   });
 
-  it('ignores account, user, period and wallet IDs in the input', async () => {
+  it('refuses account, user, period and wallet IDs in the input and writes nothing', () => {
     seed();
-    db.table('accounts/u2/spending');
-    await run({
-      ...valid,
-      accountId: 'u2',
-      uid: 'u2',
-      periodId: 'other',
-      walletId: 'other',
-    });
+    expect(() =>
+      run({ ...valid, accountId: 'u2', uid: 'u2', periodId: 'other', walletId: 'other' }),
+    ).toThrow('Unknown fields: accountId, uid, periodId, walletId.');
+    expect(() => run({ ...valid, walletName: 'Fun' })).toThrow('Unknown field: walletName.');
     expect(db.table('accounts/u2/spending').size).toBe(0);
-    const [[, doc]] = spending();
-    expect(doc).toMatchObject({ accountId: 'u1', periodId: 'p1', walletId: 'w1' });
+    expect(spending()).toEqual([]);
+  });
+
+  it('refuses a free user expense dated 45 days ago and writes nothing', async () => {
+    seed();
+    const result = await run({ ...valid, date: daysAgo(45) });
+    expect(result).toEqual({
+      isError: true,
+      content: [{ type: 'text', text: 'Older than 30 days. Older history needs premium.' }],
+    });
+    expect(spending()).toEqual([]);
+  });
+
+  it('saves a premium user expense dated 45 days ago', async () => {
+    seed();
+    db.table('accounts').set('u1', {
+      onboardingCompleted: true,
+      currency: 'EUR',
+      subscriptionTier: 'premium',
+    });
+    const result = await run({ ...valid, date: daysAgo(45) });
+    expect(result.isError).toBeUndefined();
+    expect((spending()[0][1].date as Timestamp).toDate().toISOString()).toBe(daysAgo(45));
+  });
+
+  it('saves a free user expense dated exactly at historyStart', async () => {
+    seed();
+    const result = await run({ ...valid, date: daysAgo(30) });
+    expect(result.isError).toBeUndefined();
+    expect(spending()).toHaveLength(1);
+  });
+
+  it('saves a date-only today as now while 12:00 UTC is still ahead', async () => {
+    seed();
+    await run({ ...valid, date: '2026-12-10' });
+    expect((spending()[0][1].date as Timestamp).toDate()).toEqual(NOW);
   });
 
   it('saves the accountId of the token uid', async () => {

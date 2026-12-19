@@ -27,7 +27,7 @@ export function registerListTags(server: McpServer, uid: string) {
       annotations: { title: 'List tags', readOnlyHint: true, openWorldHint: false },
     },
     () =>
-      guarded(uid, async () => {
+      guarded(uid, 'list_tags', async () => {
         const ctx = await loadContext(uid);
         let query: Query = db.collection(`accounts/${uid}/spending`);
         if (ctx.historyStart) query = query.where('date', '>=', ctx.historyStart);

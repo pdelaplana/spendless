@@ -128,7 +128,7 @@ export function registerListExpenses(server: McpServer, uid: string) {
       annotations: { title: 'List expenses', readOnlyHint: true, openWorldHint: false },
     },
     (input) =>
-      guarded(uid, async () => {
+      guarded(uid, 'list_expenses', async () => {
         const ctx = await loadContext(uid);
         const { historyStart, period } = ctx;
         const ranged = input.from !== undefined || input.to !== undefined;
@@ -143,7 +143,7 @@ export function registerListExpenses(server: McpServer, uid: string) {
         let lower = input.from ?? null;
         let note: string | undefined;
         if (historyStart && (!lower || lower < historyStart)) {
-          if (lower || (!ranged && period && period.startAt < historyStart)) note = HISTORY_NOTE;
+          if (ranged || (period && period.startAt < historyStart)) note = HISTORY_NOTE;
           lower = historyStart;
         }
 

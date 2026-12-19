@@ -111,16 +111,21 @@ describe('expenseInput', () => {
     expect(parse({ necessityRating: 2.5 }).success).toBe(false);
   });
 
-  it('drops fields that name an account, user, period or wallet ID', () => {
-    const parsed = expenseInput.parse({
-      ...base,
-      accountId: 'x',
-      uid: 'x',
-      userId: 'x',
-      periodId: 'x',
-      walletId: 'x',
-    });
-    expect(Object.keys(parsed)).toEqual(['amount', 'description', 'category']);
+  it('refuses fields that name an account, user, period or wallet ID, naming them', () => {
+    const refused = parse({ accountId: 'x', uid: 'x', userId: 'x', periodId: 'x', walletId: 'x' });
+    expect(refused.success).toBe(false);
+    expect(refused.error?.issues).toEqual([
+      expect.objectContaining({
+        code: 'unrecognized_keys',
+        message: 'Unknown fields: accountId, uid, userId, periodId, walletId.',
+      }),
+    ]);
+  });
+
+  it('refuses one unknown field with its name', () => {
+    expect(parse({ walletName: 'Fun' }).error?.issues[0].message).toBe(
+      'Unknown field: walletName.',
+    );
   });
 
   it('limits the amount to 1000000000 after rounding', () => {
@@ -139,7 +144,7 @@ describe('expenseInput', () => {
     const refused = parse({ date: '2026-12-13' });
     expect(refused.error?.issues[0]).toMatchObject({
       path: ['date'],
-      message: 'must be within the last 5 years and not in the future',
+      message: 'must be within the last 5 years and at most 2 days ahead',
     });
   });
 
@@ -159,5 +164,42 @@ describe('expenseInput', () => {
       message: 'needs mood',
     });
     expect(parse({ moodContexts: [] }).success).toBe(true);
+  });
+});
+
+describe('stored instant of a date-only value', () => {
+  const storedAt = (now: string, date: string) => {
+    vi.setSystemTime(new Date(now));
+    return expenseInput.parse({ ...base, date }).date;
+  };
+
+  it('stores now for today when 12:00 UTC is still ahead', () => {
+    expect(storedAt('2026-12-10T08:00:00Z', '2026-12-10')).toEqual(
+      new Date('2026-12-10T08:00:00Z'),
+    );
+  });
+
+  it('stores 12:00 UTC for today when it has passed', () => {
+    expect(storedAt('2026-12-10T15:00:00Z', '2026-12-10')).toEqual(
+      new Date('2026-12-10T12:00:00Z'),
+    );
+  });
+
+  it('stores now for the next UTC day when it is already today east of UTC', () => {
+    expect(storedAt('2026-12-10T23:00:00Z', '2026-12-11')).toEqual(
+      new Date('2026-12-10T23:00:00Z'),
+    );
+  });
+
+  it('keeps 12:00 UTC for a date-only value 2 days ahead', () => {
+    expect(storedAt('2026-12-10T23:00:00Z', '2026-12-12')).toEqual(
+      new Date('2026-12-12T12:00:00Z'),
+    );
+  });
+
+  it('keeps a full date-time 3 hours ahead as given', () => {
+    expect(storedAt('2026-12-10T08:00:00Z', '2026-12-10T11:00:00Z')).toEqual(
+      new Date('2026-12-10T11:00:00Z'),
+    );
   });
 });

@@ -209,15 +209,18 @@ describe('update_expense input', () => {
     ).toMatchObject({ moodContexts: ['Just because'] });
   });
 
-  it('strips unknown keys and applies the field rules', () => {
-    const parsed = config.inputSchema.parse({
+  it('refuses unknown keys, naming them, and applies the field rules', () => {
+    expect(() =>
+      config.inputSchema.parse({ expenseId: 'e1', mood: 'happy', periodId: 'x', accountId: 'u2' }),
+    ).toThrow('Unknown fields: periodId, accountId.');
+    expect(() => config.inputSchema.parse({ expenseId: 'e1', walletName: 'Fun' })).toThrow(
+      'Unknown field: walletName.',
+    );
+    expect(config.inputSchema.parse({ expenseId: 'e1', mood: 'happy', amount: 1.005 })).toEqual({
       expenseId: 'e1',
       mood: 'happy',
-      periodId: 'x',
-      accountId: 'u2',
-      amount: 1.005,
+      amount: 1.01,
     });
-    expect(parsed).toEqual({ expenseId: 'e1', mood: 'happy', amount: 1.01 });
   });
 });
 
@@ -317,24 +320,20 @@ describe('update_expense', () => {
     expect((stored().date as Timestamp).toDate().toISOString()).toBe('2026-12-03T12:00:00.000Z');
   });
 
-  it('keeps periodId, createdAt, accountId, recurring and reflections', async () => {
+  it('refuses periodId, createdAt, accountId and recurring and writes nothing', () => {
     seed();
-    const before = stored();
-    await run({
-      expenseId: 'e1',
-      mood: 'sad',
-      periodId: 'p2',
-      accountId: 'u2',
-      createdAt: '2020-01-01',
-      recurring: true,
-    });
-    expect(stored()).toMatchObject({
-      periodId: before.periodId,
-      createdAt: before.createdAt,
-      accountId: 'u1',
-      recurring: false,
-      personalReflections: [],
-    });
+    const before = structuredClone(stored());
+    expect(() =>
+      run({
+        expenseId: 'e1',
+        mood: 'sad',
+        periodId: 'p2',
+        accountId: 'u2',
+        createdAt: '2020-01-01',
+        recurring: true,
+      }),
+    ).toThrow('Unknown fields: periodId, accountId, createdAt, recurring.');
+    expect(stored()).toEqual(before);
   });
 
   it('refuses a description of 2 characters and writes nothing', () => {
@@ -530,7 +529,7 @@ describe('update_expense', () => {
     });
   });
 
-  it('rethrows other errors of the update call', async () => {
+  it('returns the generic message for other errors of the update call', async () => {
     seed();
     const original = db.collection.bind(db);
     db.collection = (name: string) => {
@@ -544,7 +543,11 @@ describe('update_expense', () => {
       };
       return collection;
     };
-    await expect(run({ expenseId: 'e1', mood: 'happy' })).rejects.toThrow('boom');
+    const result = await run({ expenseId: 'e1', mood: 'happy' });
+    expect(result).toEqual({
+      content: [{ type: 'text', text: 'Something went wrong. Try again later.' }],
+      isError: true,
+    });
   });
 
   it('reports the message when no account setup exists', async () => {

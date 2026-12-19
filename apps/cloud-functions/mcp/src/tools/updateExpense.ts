@@ -7,7 +7,7 @@ import { type SpendDoc, toExpense } from '../data/spending.js';
 import { findWallet, recomputeWalletBalance, walletSummary } from '../data/wallets.js';
 import { db } from '../firebase.js';
 import { expenseOutput, walletOutput } from './addExpense.js';
-import { ToolMessage } from './errors.js';
+import { TOO_OLD, ToolMessage } from './errors.js';
 import { guarded } from './guard.js';
 import { expenseUpdateInput } from './schemas.js';
 
@@ -55,7 +55,7 @@ export function registerUpdateExpense(server: McpServer, uid: string) {
       },
     },
     (input) =>
-      guarded(uid, async () => {
+      guarded(uid, 'update_expense', async () => {
         const ctx = await loadContext(uid);
         const ref = db.collection(`accounts/${uid}/spending`).doc(input.expenseId);
         const snapshot = await ref.get();
@@ -66,7 +66,7 @@ export function registerUpdateExpense(server: McpServer, uid: string) {
         const wallets = await loadPeriodWallets(uid, stored.periodId);
         const newWallet = input.wallet?.trim() ? findWallet(wallets, input.wallet) : undefined;
         if (input.date && ctx.historyStart && input.date < ctx.historyStart) {
-          throw new ToolMessage('Older than 30 days. Older history needs premium.');
+          throw new ToolMessage(TOO_OLD);
         }
 
         const changes: Partial<SpendDoc> = {};

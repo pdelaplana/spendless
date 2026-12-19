@@ -228,7 +228,36 @@ describe('add_expenses', () => {
     const { date: _date, ...noDate } = line();
     const result = await run({ expenses: [noDate, line()] });
     expect(result.structuredContent?.skipped).toEqual([{ index: 0, reason: 'date: is required' }]);
+    const moodless = await run({ expenses: [line({ moodContexts: ['Great news'] })] });
+    expect(moodless.structuredContent?.skipped).toEqual([
+      { index: 0, reason: 'moodContexts: needs mood' },
+    ]);
     expect(result.structuredContent?.saved).toHaveLength(1);
+  });
+
+  it('skips a line with an unknown field and saves nothing of it', async () => {
+    seed();
+    addSecondWallet();
+    const result = await run({
+      expenses: [line({ walletName: 'Fun' }), line({ accountId: 'u2', periodId: 'p9' }), line()],
+    });
+    expect(result.structuredContent?.skipped).toEqual([
+      { index: 0, reason: 'Unknown field: walletName.' },
+      { index: 1, reason: 'Unknown fields: accountId, periodId.' },
+    ]);
+    expect(spending()).toHaveLength(1);
+    expect(spending()[0][1].walletId).toBe('w1');
+  });
+
+  it('gives a wrong type as a type error, not as a missing field', async () => {
+    seed();
+    const result = await run({ expenses: [line({ amount: '10' }), line({ date: 5 })] });
+    const reasons = result.structuredContent?.skipped.map((s) => s.reason) ?? [];
+    expect(reasons).toHaveLength(2);
+    expect(reasons[0]).toMatch(/^amount: /);
+    expect(reasons[1]).toMatch(/^date: /);
+    expect(reasons).not.toContain('amount: is required');
+    expect(reasons).not.toContain('date: is required');
   });
 
   it('keeps input order in saved and input positions in skipped', async () => {
@@ -387,7 +416,7 @@ describe('add_expenses', () => {
     expect(commits).toBe(0);
   });
 
-  it('saves nothing and propagates the error when the batch commit fails', async () => {
+  it('saves nothing and returns the generic message when the batch commit fails', async () => {
     seed();
     const original = db.batch.bind(db);
     db.batch = () => {
@@ -397,7 +426,14 @@ describe('add_expenses', () => {
       };
       return batch;
     };
-    await expect(run({ expenses: [line()] })).rejects.toThrow('commit failed');
+    const result = await run({ expenses: [line()] });
+    expect(result).toEqual({
+      content: [{ type: 'text', text: 'Something went wrong. Try again later.' }],
+      isError: true,
+    });
     expect(spending()).toEqual([]);
+    expect(Sentry.captureException).toHaveBeenCalledWith(expect.any(Error), {
+      tags: { tool: 'add_expenses' },
+    });
   });
 });
