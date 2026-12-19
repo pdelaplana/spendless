@@ -433,12 +433,33 @@ describe('list_expenses date range', () => {
     expect(result.content[0].text).toBe('No wallet named "Holiday". Wallets: Default Wallet, Fun');
   });
 
-  it('refuses more than 30 matching wallets', async () => {
+  it('refuses more than 90 matching wallets', async () => {
     seed();
-    for (let i = 0; i < 31; i++) wallet('p1', `x${i}`, 'Same');
+    for (let i = 0; i < 91; i++) wallet('p1', `x${i}`, 'Same');
     const result = await run({ from: '2026-12-01', walletName: 'same' });
     expect(result.isError).toBe(true);
-    expect(result.content[0].text).toBe('Too many wallets match. Use a shorter date range.');
+    expect(result.content[0].text).toBe(
+      'Too many wallets match. Leave out walletName and filter the result yourself.',
+    );
+  });
+
+  it('says that only 60 periods were searched when none matches', async () => {
+    seed();
+    for (let i = 0; i < 61; i++) {
+      const start = ts(new Date(Date.UTC(2020, 0, 1) + i * DAY).toISOString());
+      db.table('accounts/u1/periods').set(`old${i}`, {
+        name: `Old ${i}`,
+        startAt: start,
+        endAt: start,
+        closedAt: start,
+      });
+    }
+    const result = await run({ from: '2026-12-01', walletName: 'Nope' });
+    expect(result.content[0].text).toBe(
+      'No wallet named "Nope". Wallets: Default Wallet, Fun Only the 60 newest periods were searched.',
+    );
+    const few = await run({ walletName: 'Nope' });
+    expect(few.content[0].text).not.toContain('searched');
   });
 
   it('takes the wallet name from the expense period when the wallet is not loaded', async () => {
@@ -605,12 +626,19 @@ describe('list_expenses stored data', () => {
     expect(result.structuredContent?.expenses[0]).toMatchObject({
       notes: '',
       tags: [],
-      mood: 'neutral',
+      mood: 'calm',
       moodContexts: [],
       satisfactionRating: 0,
       necessityRating: 0,
     });
     expect(() => config.outputSchema.parse(result.structuredContent)).not.toThrow();
+  });
+
+  it('returns neutral when the mood is missing', async () => {
+    seed();
+    add('nomood', { emotionalState: undefined });
+    const result = await run();
+    expect(result.structuredContent?.expenses[0].mood).toBe('neutral');
   });
 });
 
@@ -650,5 +678,67 @@ describe('list_expenses tolerance of old data', () => {
       category: 'culture',
       categoryLabel: 'Growth',
     });
+  });
+});
+
+describe('list_expenses wallet filter over many periods', () => {
+  const seedMany = () => {
+    seed();
+    for (let i = 0; i < 35; i++) {
+      const start = ts(new Date(Date.UTC(2026, 0, 1) + i * DAY).toISOString());
+      db.table('accounts/u1/periods').set(`m${i}`, {
+        name: `M ${i}`,
+        startAt: start,
+        endAt: start,
+        closedAt: start,
+      });
+      wallet(`m${i}`, `mw${i}`, 'Fun');
+    }
+  };
+  const walk = async (limit: number) => {
+    const pages: string[][] = [];
+    let cursor: string | undefined;
+    do {
+      const result = await run({ from: '2026-01-01', walletName: 'fun', limit, cursor });
+      pages.push(ids(result) as string[]);
+      cursor = result.structuredContent?.nextCursor ?? undefined;
+    } while (cursor);
+    return pages;
+  };
+
+  it('walks 35 expenses over 4 pages across the chunk boundary, newest first', async () => {
+    seedMany();
+    for (let i = 0; i < 35; i++) {
+      add(`e${String(i).padStart(2, '0')}`, {
+        date: ts(new Date(Date.UTC(2026, 5, 1) + i * DAY).toISOString()),
+        periodId: `m${i}`,
+        walletId: `mw${i}`,
+      });
+    }
+    const pages = await walk(10);
+    expect(pages.map((page) => page.length)).toEqual([10, 10, 10, 5]);
+    const expected = Array.from({ length: 35 }, (_, i) => `e${String(34 - i).padStart(2, '0')}`);
+    expect(pages.flat()).toEqual(expected);
+  });
+
+  it('keeps a stable order for equal dates held by different chunks', async () => {
+    seedMany();
+    const date = ts('2026-06-01T12:00:00Z');
+    add('a-new', { date, periodId: 'm34', walletId: 'mw34' });
+    add('z-old', { date, periodId: 'm0', walletId: 'mw0' });
+    add('m-mid', { date, periodId: 'm10', walletId: 'mw10' });
+    const pages = await walk(1);
+    expect(pages.flat()).toEqual(['z-old', 'm-mid', 'a-new']);
+  });
+
+  it('runs 2 spending queries per page for 36 wallets', async () => {
+    seedMany();
+    add('e1', { periodId: 'm1', walletId: 'mw1' });
+    spyOnSpending();
+    await run({ from: '2026-01-01', walletName: 'fun' });
+    expect(queries).toHaveLength(2);
+    expect(
+      queries.map((q) => (q.filters.find(([f]) => f === 'walletId')?.[2] as []).length),
+    ).toEqual([30, 6]);
   });
 });

@@ -1,7 +1,7 @@
 import { Timestamp } from 'firebase-admin/firestore';
 import { db } from '../firebase.js';
 import { ToolMessage } from '../tools/errors.js';
-import { CATEGORY_LABELS, type Category, type ExpenseInput, MOODS } from '../tools/schemas.js';
+import { CATEGORY_LABELS, type Category, type ExpenseInput } from '../tools/schemas.js';
 import type { UserContext, Wallet } from './context.js';
 
 export type SpendDoc = {
@@ -94,9 +94,7 @@ export function toExpense(
     wallet: walletNames[doc.walletId as string] ?? '',
     notes: doc.notes ?? '',
     tags: doc.tags ?? [],
-    mood: MOODS.includes(doc.emotionalState as (typeof MOODS)[number])
-      ? (doc.emotionalState as string)
-      : 'neutral',
+    mood: doc.emotionalState || 'neutral',
     moodContexts: doc.emotionalContext ?? [],
     satisfactionRating: doc.satisfactionRating ?? 0,
     necessityRating: doc.necessityRating ?? 0,

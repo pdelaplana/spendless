@@ -6,7 +6,7 @@ import { buildSpendDoc, saveSpend, toExpense } from '../data/spending.js';
 import { recomputeWalletBalance, resolveWallet, walletSummary } from '../data/wallets.js';
 import { ToolMessage } from './errors.js';
 import { guarded } from './guard.js';
-import { MOODS, expenseInput } from './schemas.js';
+import { expenseInput } from './schemas.js';
 
 const description =
   'Saves one expense into the current spending period. ' +
@@ -27,7 +27,7 @@ export const expenseOutput = z.object({
   wallet: z.string(),
   notes: z.string(),
   tags: z.array(z.string()),
-  mood: z.enum(MOODS),
+  mood: z.string(),
   moodContexts: z.array(z.string()),
   satisfactionRating: z.number(),
   necessityRating: z.number(),
