@@ -276,6 +276,14 @@ describe('revokeByToken', () => {
     expect(await listConnections('user-1')).toHaveLength(0);
   });
 
+  it('does nothing when the token belongs to another client', async () => {
+    const { pair } = await issueTokens();
+    await revokeByToken(pair.accessToken, 'other-client');
+    expect(await lookupAccessToken(pair.accessToken)).not.toBeNull();
+    await revokeByToken(pair.accessToken, request.clientId);
+    expect(await lookupAccessToken(pair.accessToken)).toBeNull();
+  });
+
   it('ignores an unknown token', async () => {
     await expect(revokeByToken('nope')).resolves.toBeUndefined();
   });

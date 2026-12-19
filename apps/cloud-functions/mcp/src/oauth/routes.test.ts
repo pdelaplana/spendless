@@ -1,0 +1,407 @@
+import { createHash } from 'node:crypto';
+import express from 'express';
+import request from 'supertest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { FakeFirestore } from '../testing/fakeFirestore.js';
+
+const { fake } = vi.hoisted(() => ({ fake: { current: undefined as unknown } }));
+
+vi.mock('../firebase.js', () => ({
+  db: new Proxy(
+    {},
+    {
+      get: (_target, prop) => {
+        const current = fake.current as Record<string | symbol, (...args: unknown[]) => unknown>;
+        return (...args: unknown[]) => current[prop](...args);
+      },
+    },
+  ),
+}));
+
+vi.mock('./clients.js', () => ({ registerClient: vi.fn(), resolveClient: vi.fn() }));
+
+process.env.MCP_PUBLIC_URL = 'https://mcp.example.com';
+process.env.APP_URL = 'https://app.example.com';
+
+import { registerClient, resolveClient } from './clients.js';
+import { oauthRouter } from './routes.js';
+import { createAuthCode, lookupAccessToken } from './store.js';
+
+const redirectUri = 'https://client.example.com/cb';
+const client = { clientId: 'client-1', clientName: 'Example', redirectUris: [redirectUri] };
+const verifier = 'v'.repeat(50);
+const challenge = createHash('sha256').update(verifier).digest('base64url');
+const resource = 'https://mcp.example.com/mcp';
+
+const validQuery = {
+  response_type: 'code',
+  client_id: client.clientId,
+  redirect_uri: redirectUri,
+  code_challenge: challenge,
+  code_challenge_method: 'S256',
+  resource,
+  state: 'abc',
+};
+
+const app = express();
+app.use(oauthRouter());
+
+const authorize = (query: Record<string, string | undefined>) =>
+  request(app)
+    .get('/oauth/authorize')
+    .query(Object.fromEntries(Object.entries(query).filter(([, v]) => v !== undefined)));
+
+const token = (body: Record<string, string>) =>
+  request(app).post('/oauth/token').type('form').send(body);
+
+let db: FakeFirestore;
+
+beforeEach(() => {
+  db = new FakeFirestore();
+  fake.current = db;
+  vi.mocked(resolveClient).mockReset().mockResolvedValue(client);
+  vi.mocked(registerClient).mockReset().mockResolvedValue(client);
+});
+
+describe('metadata', () => {
+  it('advertises the endpoints and capabilities', async () => {
+    const res = await request(app).get('/.well-known/oauth-authorization-server');
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({
+      issuer: 'https://mcp.example.com',
+      authorization_endpoint: 'https://mcp.example.com/oauth/authorize',
+      token_endpoint: 'https://mcp.example.com/oauth/token',
+      registration_endpoint: 'https://mcp.example.com/oauth/register',
+      revocation_endpoint: 'https://mcp.example.com/oauth/revoke',
+      client_id_metadata_document_supported: true,
+      code_challenge_methods_supported: ['S256'],
+      grant_types_supported: ['authorization_code', 'refresh_token'],
+      response_types_supported: ['code'],
+      token_endpoint_auth_methods_supported: ['none'],
+      scopes_supported: ['spendless'],
+    });
+  });
+});
+
+describe('POST /oauth/register', () => {
+  it('returns 201 with the registered client', async () => {
+    const res = await request(app)
+      .post('/oauth/register')
+      .send({ redirect_uris: [redirectUri] });
+    expect(res.status).toBe(201);
+    expect(res.body).toEqual({
+      client_id: 'client-1',
+      client_name: 'Example',
+      redirect_uris: [redirectUri],
+      token_endpoint_auth_method: 'none',
+      grant_types: ['authorization_code', 'refresh_token'],
+      response_types: ['code'],
+    });
+  });
+
+  it('returns 400 invalid_client_metadata for bad input', async () => {
+    vi.mocked(registerClient).mockRejectedValue(new Error('Invalid client registration'));
+    const res = await request(app).post('/oauth/register').send({});
+    expect(res.status).toBe(400);
+    expect(res.body.error).toBe('invalid_client_metadata');
+    expect(typeof res.body.error_description).toBe('string');
+  });
+
+  it('returns 400 for malformed JSON', async () => {
+    const res = await request(app).post('/oauth/register').type('json').send('{not json');
+    expect(res.status).toBe(400);
+  });
+
+  it('limits to 20 calls per hour per IP', async () => {
+    for (let i = 0; i < 20; i++) {
+      const res = await request(app)
+        .post('/oauth/register')
+        .send({ redirect_uris: [redirectUri] });
+      expect(res.status).toBe(201);
+    }
+    const res = await request(app)
+      .post('/oauth/register')
+      .send({ redirect_uris: [redirectUri] });
+    expect(res.status).toBe(429);
+    expect(res.body).toEqual({ error: 'too_many_requests' });
+  });
+});
+
+describe('GET /oauth/authorize', () => {
+  it('redirects a valid request to the app with a request ID', async () => {
+    const res = await authorize(validQuery);
+    expect(res.status).toBe(302);
+    const location = new URL(res.headers.location);
+    expect(`${location.origin}${location.pathname}`).toBe(
+      'https://app.example.com/connect/authorize',
+    );
+    expect(location.searchParams.get('request')).toBeTruthy();
+  });
+
+  it('accepts scope=spendless and omitted state', async () => {
+    const res = await authorize({ ...validQuery, scope: 'spendless', state: undefined });
+    expect(res.status).toBe(302);
+    expect(res.headers.location).toContain('https://app.example.com/connect/authorize?request=');
+  });
+
+  it('shows a 400 page and no redirect for an unknown client', async () => {
+    vi.mocked(resolveClient).mockResolvedValue(null);
+    const res = await authorize(validQuery);
+    expect(res.status).toBe(400);
+    expect(res.headers.location).toBeUndefined();
+    expect(res.type).toBe('text/html');
+  });
+
+  it('shows the 400 page when resolveClient throws', async () => {
+    vi.mocked(resolveClient).mockRejectedValue(new Error('fetch failed'));
+    const res = await authorize(validQuery);
+    expect(res.status).toBe(400);
+    expect(res.headers.location).toBeUndefined();
+  });
+
+  it('shows the 400 page for an unregistered redirect_uri', async () => {
+    const res = await authorize({ ...validQuery, redirect_uri: 'https://evil.example.com/cb' });
+    expect(res.status).toBe(400);
+    expect(res.headers.location).toBeUndefined();
+  });
+
+  it('requires an exact redirect_uri match', async () => {
+    const res = await authorize({ ...validQuery, redirect_uri: `${redirectUri}/` });
+    expect(res.status).toBe(400);
+    expect(res.headers.location).toBeUndefined();
+  });
+
+  it('shows the 400 page without client_id or redirect_uri', async () => {
+    expect((await authorize({ ...validQuery, client_id: undefined })).status).toBe(400);
+    expect((await authorize({ ...validQuery, redirect_uri: undefined })).status).toBe(400);
+  });
+
+  it('does not reflect request input in the 400 page', async () => {
+    vi.mocked(resolveClient).mockResolvedValue(null);
+    const res = await authorize({ ...validQuery, client_id: '<script>alert(1)</script>' });
+    expect(res.text).not.toContain('script');
+    expect(res.text).not.toContain('alert');
+  });
+
+  const errorRedirect = (res: request.Response) => {
+    expect(res.status).toBe(302);
+    const location = new URL(res.headers.location);
+    expect(`${location.origin}${location.pathname}`).toBe(redirectUri);
+    return location.searchParams;
+  };
+
+  it.each([
+    ['missing code_challenge', { code_challenge: undefined }, 'invalid_request'],
+    ['malformed code_challenge', { code_challenge: 'short' }, 'invalid_request'],
+    ['plain method', { code_challenge_method: 'plain' }, 'invalid_request'],
+    ['missing method', { code_challenge_method: undefined }, 'invalid_request'],
+    ['wrong resource', { resource: 'https://mcp.example.com/other' }, 'invalid_target'],
+    ['missing resource', { resource: undefined }, 'invalid_target'],
+    ['wrong response_type', { response_type: 'token' }, 'unsupported_response_type'],
+    ['missing response_type', { response_type: undefined }, 'unsupported_response_type'],
+    ['wrong scope', { scope: 'spendless admin' }, 'invalid_scope'],
+  ])('redirects with an error for %s', async (_name, override, error) => {
+    const params = errorRedirect(await authorize({ ...validQuery, ...override }));
+    expect(params.get('error')).toBe(error);
+    expect(params.get('error_description')).toBeTruthy();
+    expect(params.get('state')).toBe('abc');
+  });
+
+  it('rejects an overlong state without echoing it', async () => {
+    const params = errorRedirect(await authorize({ ...validQuery, state: 's'.repeat(513) }));
+    expect(params.get('error')).toBe('invalid_request');
+    expect(params.has('state')).toBe(false);
+  });
+
+  it('omits state from error redirects when none was given', async () => {
+    const params = errorRedirect(
+      await authorize({ ...validQuery, state: undefined, code_challenge: undefined }),
+    );
+    expect(params.has('state')).toBe(false);
+  });
+
+  it('limits to 30 calls per hour per IP with a 429 page', async () => {
+    for (let i = 0; i < 30; i++) {
+      expect((await authorize(validQuery)).status).toBe(302);
+    }
+    const res = await authorize(validQuery);
+    expect(res.status).toBe(429);
+    expect(res.type).toBe('text/html');
+  });
+});
+
+describe('POST /oauth/token', () => {
+  it('runs the full flow: authorize, code exchange, refresh', async () => {
+    const redirect = await authorize(validQuery);
+    const requestId = new URL(redirect.headers.location).searchParams.get('request') as string;
+    const { code } = await createAuthCode(requestId, 'uid1');
+
+    const exchanged = await token({
+      grant_type: 'authorization_code',
+      code,
+      client_id: client.clientId,
+      redirect_uri: redirectUri,
+      code_verifier: verifier,
+    });
+    expect(exchanged.status).toBe(200);
+    expect(exchanged.headers['cache-control']).toBe('no-store');
+    expect(exchanged.headers.pragma).toBe('no-cache');
+    expect(exchanged.body).toMatchObject({
+      token_type: 'Bearer',
+      expires_in: 3600,
+      scope: 'spendless',
+    });
+    expect((await lookupAccessToken(exchanged.body.access_token))?.uid).toBe('uid1');
+
+    const refreshed = await token({
+      grant_type: 'refresh_token',
+      refresh_token: exchanged.body.refresh_token,
+      client_id: client.clientId,
+    });
+    expect(refreshed.status).toBe(200);
+    expect(refreshed.body.access_token).not.toBe(exchanged.body.access_token);
+    expect(refreshed.body.refresh_token).not.toBe(exchanged.body.refresh_token);
+  });
+
+  it('returns invalid_grant with 400 for an unknown code', async () => {
+    const res = await token({
+      grant_type: 'authorization_code',
+      code: 'nope',
+      client_id: client.clientId,
+      redirect_uri: redirectUri,
+      code_verifier: verifier,
+    });
+    expect(res.status).toBe(400);
+    expect(res.body.error).toBe('invalid_grant');
+    expect(res.headers['cache-control']).toBe('no-store');
+  });
+
+  it('returns invalid_grant for an unknown refresh token', async () => {
+    const res = await token({
+      grant_type: 'refresh_token',
+      refresh_token: 'nope',
+      client_id: client.clientId,
+    });
+    expect(res.status).toBe(400);
+    expect(res.body.error).toBe('invalid_grant');
+  });
+
+  it('rejects an unknown grant type', async () => {
+    const res = await token({ grant_type: 'password' });
+    expect(res.status).toBe(400);
+    expect(res.body.error).toBe('unsupported_grant_type');
+  });
+
+  it('rejects a missing grant type and missing parameters', async () => {
+    expect((await token({})).body.error).toBe('unsupported_grant_type');
+    const res = await token({ grant_type: 'authorization_code', code: 'x' });
+    expect(res.status).toBe(400);
+    expect(res.body.error).toBe('invalid_request');
+    const refresh = await token({ grant_type: 'refresh_token', client_id: 'c' });
+    expect(refresh.body.error).toBe('invalid_request');
+  });
+
+  it('rejects a code_verifier that is too short', async () => {
+    const res = await token({
+      grant_type: 'authorization_code',
+      code: 'x',
+      client_id: client.clientId,
+      redirect_uri: redirectUri,
+      code_verifier: 'short',
+    });
+    expect(res.status).toBe(400);
+    expect(res.body.error).toBe('invalid_request');
+  });
+
+  it('returns a bare server_error for unexpected failures', async () => {
+    fake.current = {
+      ...db,
+      collection: () => {
+        throw new Error('secret detail');
+      },
+      runTransaction: () => Promise.reject(new Error('secret detail')),
+    };
+    const res = await token({
+      grant_type: 'refresh_token',
+      refresh_token: 'x',
+      client_id: client.clientId,
+    });
+    expect(res.status).toBe(500);
+    expect(res.body).toEqual({ error: 'server_error' });
+  });
+
+  it('limits to 120 calls per hour per IP', async () => {
+    for (let i = 0; i < 120; i++) {
+      expect((await token({ grant_type: 'password' })).status).toBe(400);
+    }
+    const res = await token({ grant_type: 'password' });
+    expect(res.status).toBe(429);
+    expect(res.body).toEqual({ error: 'too_many_requests' });
+  });
+});
+
+describe('POST /oauth/revoke', () => {
+  const issue = async () => {
+    const requestId = new URL((await authorize(validQuery)).headers.location).searchParams.get(
+      'request',
+    ) as string;
+    const { code } = await createAuthCode(requestId, 'uid1');
+    const res = await token({
+      grant_type: 'authorization_code',
+      code,
+      client_id: client.clientId,
+      redirect_uri: redirectUri,
+      code_verifier: verifier,
+    });
+    return res.body as { access_token: string; refresh_token: string };
+  };
+
+  it('does not revoke when the client_id differs', async () => {
+    const pair = await issue();
+    const res = await request(app)
+      .post('/oauth/revoke')
+      .type('form')
+      .send({ token: pair.access_token, client_id: 'other-client' });
+    expect(res.status).toBe(200);
+    expect(res.text).toBe('');
+    expect(await lookupAccessToken(pair.access_token)).not.toBeNull();
+  });
+
+  it('does not revoke when client_id is missing', async () => {
+    const pair = await issue();
+    const res = await request(app)
+      .post('/oauth/revoke')
+      .type('form')
+      .send({ token: pair.access_token });
+    expect(res.status).toBe(200);
+    expect(await lookupAccessToken(pair.access_token)).not.toBeNull();
+  });
+
+  it('revokes the connection for the owning client', async () => {
+    const pair = await issue();
+    const res = await request(app)
+      .post('/oauth/revoke')
+      .type('form')
+      .send({ token: pair.refresh_token, client_id: client.clientId });
+    expect(res.status).toBe(200);
+    expect(res.text).toBe('');
+    expect(await lookupAccessToken(pair.access_token)).toBeNull();
+  });
+
+  it('answers 200 for an unknown token', async () => {
+    const res = await request(app)
+      .post('/oauth/revoke')
+      .type('form')
+      .send({ token: 'nope', client_id: client.clientId });
+    expect(res.status).toBe(200);
+  });
+
+  it('limits to 120 calls per hour per IP', async () => {
+    for (let i = 0; i < 120; i++) {
+      expect((await request(app).post('/oauth/revoke').type('form').send({})).status).toBe(200);
+    }
+    const res = await request(app).post('/oauth/revoke').type('form').send({});
+    expect(res.status).toBe(429);
+    expect(res.body).toEqual({ error: 'too_many_requests' });
+  });
+});

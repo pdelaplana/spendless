@@ -234,12 +234,14 @@ export async function revokeConnection(connectionId: string, uid?: string): Prom
   await batch.commit();
 }
 
-export async function revokeByToken(token: string): Promise<void> {
+export async function revokeByToken(token: string, clientId?: string): Promise<void> {
   const hash = sha256(token);
   for (const collection of [ACCESS_TOKENS, REFRESH_TOKENS]) {
     const data = (await db.collection(collection).doc(hash).get()).data();
     if (data) {
-      await revokeConnection(data.connectionId);
+      if (clientId === undefined || data.clientId === clientId) {
+        await revokeConnection(data.connectionId);
+      }
       return;
     }
   }
