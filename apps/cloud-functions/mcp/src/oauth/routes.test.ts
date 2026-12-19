@@ -1,5 +1,7 @@
 import { createHash } from 'node:crypto';
+import * as Sentry from '@sentry/node';
 import express from 'express';
+import { Timestamp } from 'firebase-admin/firestore';
 import request from 'supertest';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { FakeFirestore } from '../testing/fakeFirestore.js';
@@ -18,14 +20,22 @@ vi.mock('../firebase.js', () => ({
   ),
 }));
 
+vi.mock('@sentry/node', () => ({ captureException: vi.fn() }));
+
+vi.mock('./store.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('./store.js')>();
+  return { ...actual, exchangeAuthCode: vi.fn(actual.exchangeAuthCode) };
+});
+
 vi.mock('./clients.js', () => ({ registerClient: vi.fn(), resolveClient: vi.fn() }));
 
 process.env.MCP_PUBLIC_URL = 'https://mcp.example.com';
 process.env.APP_URL = 'https://app.example.com';
 
+import { ClientMetadataError } from './clientRules.js';
 import { registerClient, resolveClient } from './clients.js';
 import { oauthRouter } from './routes.js';
-import { createAuthCode, lookupAccessToken } from './store.js';
+import { createAuthCode, exchangeAuthCode, lookupAccessToken } from './store.js';
 
 const redirectUri = 'https://client.example.com/cb';
 const client = { clientId: 'client-1', clientName: 'Example', redirectUris: [redirectUri] };
@@ -57,6 +67,7 @@ const token = (body: Record<string, string>) =>
 let db: FakeFirestore;
 
 beforeEach(() => {
+  vi.mocked(Sentry.captureException).mockClear();
   db = new FakeFirestore();
   fake.current = db;
   vi.mocked(resolveClient).mockReset().mockResolvedValue(client);
@@ -100,11 +111,38 @@ describe('POST /oauth/register', () => {
   });
 
   it('returns 400 invalid_client_metadata for bad input', async () => {
-    vi.mocked(registerClient).mockRejectedValue(new Error('Invalid client registration'));
+    vi.mocked(registerClient).mockRejectedValue(
+      new ClientMetadataError('Invalid client registration'),
+    );
     const res = await request(app).post('/oauth/register').send({});
     expect(res.status).toBe(400);
     expect(res.body.error).toBe('invalid_client_metadata');
     expect(typeof res.body.error_description).toBe('string');
+  });
+
+  it('returns a bare 500 for unexpected registration failures', async () => {
+    vi.mocked(registerClient).mockRejectedValue(new Error('firestore: projects/x/secret'));
+    const res = await request(app)
+      .post('/oauth/register')
+      .send({ redirect_uris: [redirectUri] });
+    expect(res.status).toBe(500);
+    expect(res.body).toEqual({ error: 'server_error' });
+    expect(res.text).not.toContain('secret');
+    expect(Sentry.captureException).toHaveBeenCalledTimes(1);
+  });
+
+  it('applies a global cap regardless of client address', async () => {
+    const now = Date.now();
+    db.table('mcpRateLimits').set('register:all', {
+      count: 200,
+      windowStart: Timestamp.fromMillis(now),
+      expiresAt: Timestamp.fromMillis(now + 3_600_000),
+    });
+    const res = await request(app)
+      .post('/oauth/register')
+      .send({ redirect_uris: [redirectUri] });
+    expect(res.status).toBe(429);
+    expect(res.body).toEqual({ error: 'too_many_requests' });
   });
 
   it('returns 400 for malformed JSON', async () => {
@@ -213,6 +251,35 @@ describe('GET /oauth/authorize', () => {
     expect(params.has('state')).toBe(false);
   });
 
+  it('treats an empty state as no state', async () => {
+    const params = errorRedirect(
+      await authorize({ ...validQuery, state: '', code_challenge: undefined }),
+    );
+    expect(params.get('error')).toBe('invalid_request');
+    expect(params.get('error_description')).not.toContain('state');
+    expect(params.has('state')).toBe(false);
+  });
+
+  it('keeps an existing query string on the redirect address in error redirects', async () => {
+    const withQuery = 'https://client.example.com/cb?x=1';
+    vi.mocked(resolveClient).mockResolvedValue({ ...client, redirectUris: [withQuery] });
+    const res = await authorize({
+      ...validQuery,
+      redirect_uri: withQuery,
+      code_challenge: undefined,
+    });
+    expect(res.status).toBe(302);
+    const location = new URL(res.headers.location);
+    expect(location.searchParams.get('x')).toBe('1');
+    expect(location.searchParams.get('error')).toBe('invalid_request');
+  });
+
+  it('does not resolve the client when redirect_uri is missing', async () => {
+    const res = await authorize({ ...validQuery, redirect_uri: undefined });
+    expect(res.status).toBe(400);
+    expect(resolveClient).not.toHaveBeenCalled();
+  });
+
   it('omits state from error redirects when none was given', async () => {
     const params = errorRedirect(
       await authorize({ ...validQuery, state: undefined, code_challenge: undefined }),
@@ -314,20 +381,18 @@ describe('POST /oauth/token', () => {
   });
 
   it('returns a bare server_error for unexpected failures', async () => {
-    fake.current = {
-      ...db,
-      collection: () => {
-        throw new Error('secret detail');
-      },
-      runTransaction: () => Promise.reject(new Error('secret detail')),
-    };
+    vi.mocked(exchangeAuthCode).mockRejectedValueOnce(new Error('secret detail'));
     const res = await token({
-      grant_type: 'refresh_token',
-      refresh_token: 'x',
+      grant_type: 'authorization_code',
+      code: 'x',
       client_id: client.clientId,
+      redirect_uri: redirectUri,
+      code_verifier: verifier,
     });
     expect(res.status).toBe(500);
     expect(res.body).toEqual({ error: 'server_error' });
+    expect(res.text).not.toContain('secret');
+    expect(Sentry.captureException).toHaveBeenCalledTimes(1);
   });
 
   it('limits to 120 calls per hour per IP', async () => {

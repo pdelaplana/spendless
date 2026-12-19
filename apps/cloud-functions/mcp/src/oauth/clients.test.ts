@@ -12,6 +12,7 @@ vi.mock('../firebase.js', () => ({ db: { collection: collectionMock } }));
 vi.mock('./cimd.js', () => ({ fetchClientMetadata: vi.fn() }));
 
 import { fetchClientMetadata } from './cimd.js';
+import { ClientMetadataError } from './clientRules.js';
 import { assertRedirectUris, registerClient, resolveClient } from './clients.js';
 
 const fetchMetadataMock = vi.mocked(fetchClientMetadata);
@@ -49,6 +50,7 @@ describe('assertRedirectUris', () => {
     const uri = 'https://app.example.com/cb';
     expect(() => assertRedirectUris(Array(10).fill(uri))).not.toThrow();
     expect(() => assertRedirectUris(Array(11).fill(uri))).toThrow(/too many/i);
+    expect(() => assertRedirectUris(Array(11).fill(uri))).toThrow(ClientMetadataError);
   });
 
   it('accepts an address of 2048 characters and rejects 2049', () => {
@@ -107,7 +109,7 @@ describe('registerClient', () => {
     ['a body that is not an object', 'nope'],
     ['an http redirect address', { redirect_uris: ['http://app.example.com/cb'] }],
   ])('throws for %s', async (_label, body) => {
-    await expect(registerClient(body)).rejects.toThrow();
+    await expect(registerClient(body)).rejects.toThrow(ClientMetadataError);
     expect(setMock).not.toHaveBeenCalled();
   });
 });

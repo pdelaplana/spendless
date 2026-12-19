@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { db } from '../firebase.js';
 import { fetchClientMetadata } from './cimd.js';
 import {
+  ClientMetadataError,
   MAX_CLIENT_NAME_LENGTH,
   type OAuthClient,
   assertRedirectUris,
@@ -23,7 +24,7 @@ const registrationSchema = z.object({
 export async function registerClient(body: unknown): Promise<OAuthClient> {
   const parsed = registrationSchema.safeParse(body);
   if (!parsed.success) {
-    throw new Error('Invalid client registration');
+    throw new ClientMetadataError('Invalid client registration');
   }
   const { redirect_uris: redirectUris, client_name: name } = parsed.data;
   assertRedirectUris(redirectUris);

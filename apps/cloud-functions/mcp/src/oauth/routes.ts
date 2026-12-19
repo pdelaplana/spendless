@@ -1,5 +1,7 @@
+import * as Sentry from '@sentry/node';
 import express from 'express';
 import { SCOPE, appUrl, publicUrl, resourceUrl } from '../config.js';
+import { ClientMetadataError } from './clientRules.js';
 import { type OAuthClient, registerClient, resolveClient } from './clients.js';
 import { sha256 } from './crypto.js';
 import { allow } from './rateLimit.js';
@@ -28,8 +30,17 @@ const TOO_MANY_PAGE = ERROR_PAGE('Too many requests', 'Please wait a while and t
 const text = (value: unknown): string | undefined =>
   typeof value === 'string' && value !== '' ? value : undefined;
 
-async function rateLimited(req: express.Request, route: string, max: number): Promise<boolean> {
-  return !(await allow(`${route}:${sha256(req.ip ?? 'unknown')}`, max, HOUR));
+const clientIp = (req: express.Request): string => req.ip ?? 'unknown';
+
+async function rateLimited(
+  req: express.Request,
+  route: string,
+  max: number,
+  globalMax: number,
+): Promise<boolean> {
+  const withinGlobal = await allow(`${route}:all`, globalMax, HOUR);
+  const withinClient = await allow(`${route}:${sha256(clientIp(req))}`, max, HOUR);
+  return !(withinGlobal && withinClient);
 }
 
 function redirectWithError(
@@ -81,7 +92,7 @@ export function oauthRouter(): express.Router {
   });
 
   router.post('/oauth/register', express.json(), async (req, res) => {
-    if (await rateLimited(req, 'register', 20)) {
+    if (await rateLimited(req, 'register', 20, 200)) {
       res.status(429).json({ error: 'too_many_requests' });
       return;
     }
@@ -89,11 +100,11 @@ export function oauthRouter(): express.Router {
     try {
       client = await registerClient(req.body);
     } catch (err) {
-      res.status(400).json({
-        error: 'invalid_client_metadata',
-        error_description: err instanceof Error ? err.message : 'Invalid client metadata',
-      });
-      return;
+      if (err instanceof ClientMetadataError) {
+        res.status(400).json({ error: 'invalid_client_metadata', error_description: err.message });
+        return;
+      }
+      throw err;
     }
     res.status(201).json({
       client_id: client.clientId,
@@ -107,20 +118,22 @@ export function oauthRouter(): express.Router {
 
   router.get('/oauth/authorize', async (req, res) => {
     res.set('Cache-Control', 'no-store');
-    if (await rateLimited(req, 'authorize', 30)) {
+    if (await rateLimited(req, 'authorize', 30, 1000)) {
       res.status(429).type('html').send(TOO_MANY_PAGE);
       return;
     }
     const query = req.query;
     const redirectUri = text(query.redirect_uri);
-    const client = await findClient(text(query.client_id));
+    const client = redirectUri ? await findClient(text(query.client_id)) : null;
     if (!client || !redirectUri || !client.redirectUris.includes(redirectUri)) {
       res.status(400).type('html').send(INVALID_REQUEST_PAGE);
       return;
     }
     const state = text(query.state);
     const stateValid =
-      query.state === undefined || (state !== undefined && state.length <= MAX_STATE_LENGTH);
+      query.state === undefined ||
+      query.state === '' ||
+      (state !== undefined && state.length <= MAX_STATE_LENGTH);
     const fail = (error: string, description: string) =>
       redirectWithError(res, redirectUri, error, description, stateValid ? state : undefined);
 
@@ -156,7 +169,7 @@ export function oauthRouter(): express.Router {
 
   router.post('/oauth/token', form, async (req, res) => {
     res.set({ 'Cache-Control': 'no-store', Pragma: 'no-cache' });
-    if (await rateLimited(req, 'token', 120)) {
+    if (await rateLimited(req, 'token', 120, 5000)) {
       res.status(429).json({ error: 'too_many_requests' });
       return;
     }
@@ -203,12 +216,13 @@ export function oauthRouter(): express.Router {
         res.status(400).json({ error: err.code, error_description: err.message });
         return;
       }
+      Sentry.captureException(err);
       res.status(500).json({ error: 'server_error' });
     }
   });
 
   router.post('/oauth/revoke', form, async (req, res) => {
-    if (await rateLimited(req, 'revoke', 120)) {
+    if (await rateLimited(req, 'revoke', 120, 5000)) {
       res.status(429).json({ error: 'too_many_requests' });
       return;
     }
@@ -231,6 +245,7 @@ export function oauthRouter(): express.Router {
         res.status(400).json({ error: 'invalid_request' });
         return;
       }
+      Sentry.captureException(err);
       res.status(500).json({ error: 'server_error' });
     },
   );
