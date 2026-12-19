@@ -14,6 +14,7 @@ vi.mock('./cimd.js', () => ({ fetchClientMetadata: vi.fn() }));
 import { fetchClientMetadata } from './cimd.js';
 import { ClientMetadataError } from './clientRules.js';
 import { assertRedirectUris, registerClient, resolveClient } from './clients.js';
+import { sha256 } from './crypto.js';
 
 const fetchMetadataMock = vi.mocked(fetchClientMetadata);
 
@@ -122,11 +123,25 @@ describe('resolveClient', () => {
       redirectUris: ['https://client.example.com/cb'],
     };
     fetchMetadataMock.mockResolvedValue(client);
+    getMock.mockResolvedValue({ exists: false });
 
     const beforeFetch = vi.fn();
     await expect(resolveClient(client.clientId, beforeFetch)).resolves.toEqual(client);
     expect(fetchMetadataMock).toHaveBeenCalledWith(client.clientId, beforeFetch);
-    expect(collectionMock).not.toHaveBeenCalled();
+    expect(collectionMock).toHaveBeenCalledWith('mcpClientMetadata');
+    expect(docMock).toHaveBeenCalledWith(sha256(client.clientId));
+    expect(setMock).toHaveBeenCalledWith({
+      ...client,
+      fetchedAt: expect.anything(),
+      expiresAt: expect.anything(),
+    });
+  });
+
+  it('stores nothing when the metadata fetch fails', async () => {
+    fetchMetadataMock.mockRejectedValue(new Error('fetch failed'));
+    getMock.mockResolvedValue({ exists: false });
+    await expect(resolveClient('https://client.example.com/meta.json')).rejects.toThrow();
+    expect(setMock).not.toHaveBeenCalled();
   });
 
   it('reads any other client ID from mcpClients', async () => {

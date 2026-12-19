@@ -3,7 +3,7 @@ import * as Sentry from '@sentry/node';
 import express from 'express';
 import { Timestamp } from 'firebase-admin/firestore';
 import request from 'supertest';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { FakeFirestore } from '../testing/fakeFirestore.js';
 
 const { fake } = vi.hoisted(() => ({ fake: { current: undefined as unknown } }));
@@ -43,6 +43,7 @@ process.env.APP_URL = 'https://app.example.com';
 
 import { fetchClientMetadata } from './cimd.js';
 import { registerClient, resolveClient } from './clients.js';
+import { sha256 } from './crypto.js';
 import { oauthRouter } from './routes.js';
 import { createAuthCode, exchangeAuthCode, lookupAccessToken } from './store.js';
 
@@ -418,16 +419,81 @@ describe('client metadata fetches', () => {
     expect(fetches).toBe(300);
   }, 60_000);
 
-  it('still lets a stored client through when the fetch budget is used up', async () => {
-    fullBucket('cimd:all', 300);
-    db.table('mcpClients').set(client.clientId, {
-      clientName: client.clientName,
-      redirectUris: client.redirectUris,
+  const urlQuery = (i: number) => ({ ...validQuery, client_id: metadataUrl(i) });
+
+  const advanceHours = (hours: number) => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(Date.now() + hours * 3_600_000);
+  };
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('fetches a URL client one time and counts cimd:all one time for two requests', async () => {
+    expect((await authorize(urlQuery(1))).status).toBe(302);
+    expect((await authorize(urlQuery(1))).status).toBe(302);
+    expect(fetches).toBe(1);
+    expect(db.table('mcpRateLimits').get('cimd:all')?.count).toBe(1);
+    expect(db.table('mcpClientMetadata').get(sha256(metadataUrl(1)))).toMatchObject({
+      clientId: metadataUrl(1),
+      clientName: 'Example',
+      redirectUris: [redirectUri],
     });
-    const res = await authorize(validQuery);
-    expect(res.status).toBe(302);
-    expect(res.headers.location).toContain('https://app.example.com/connect/authorize?request=');
-    expect(fetchClientMetadata).not.toHaveBeenCalled();
+  });
+
+  it('fetches again after the cached copy expires', async () => {
+    await authorize(urlQuery(1));
+    advanceHours(1.01);
+    expect((await authorize(urlQuery(1))).status).toBe(302);
+    expect(fetches).toBe(2);
+  });
+
+  it('lets a cached URL client through authorize and token when cimd:all is used up', async () => {
+    await authorize(urlQuery(1));
+    fullBucket('cimd:all', 300);
+    const redirect = await authorize(urlQuery(1));
+    expect(redirect.status).toBe(302);
+    const requestId = new URL(redirect.headers.location).searchParams.get('request') as string;
+    const { code } = await createAuthCode(requestId, 'uid1');
+    const exchanged = await token({
+      grant_type: 'authorization_code',
+      code,
+      client_id: metadataUrl(1),
+      redirect_uri: redirectUri,
+      code_verifier: verifier,
+    });
+    expect(exchanged.status).toBe(200);
+    const uncached = await authorize(urlQuery(2));
+    expect(uncached.status).toBe(429);
+    expect(fetches).toBe(1);
+  });
+
+  it('does not cache a failed fetch', async () => {
+    vi.mocked(fetchClientMetadata).mockImplementationOnce(async (_url, beforeFetch) => {
+      await beforeFetch?.();
+      fetches += 1;
+      throw new Error('fetch failed');
+    });
+    expect((await authorize(urlQuery(1))).status).toBe(400);
+    expect(db.table('mcpClientMetadata').size).toBe(0);
+    expect((await authorize(urlQuery(1))).status).toBe(302);
+    expect(fetches).toBe(2);
+  });
+
+  it('picks up changed redirect addresses after the cached copy expires', async () => {
+    const moved = 'https://client.example.com/new-cb';
+    await authorize(urlQuery(1));
+    vi.mocked(fetchClientMetadata).mockImplementation(async (url, beforeFetch) => {
+      await beforeFetch?.();
+      fetches += 1;
+      return { clientId: url, clientName: 'Example', redirectUris: [moved] };
+    });
+    expect((await authorize({ ...urlQuery(1), redirect_uri: moved })).status).toBe(400);
+    advanceHours(1.01);
+    expect((await authorize({ ...urlQuery(1), redirect_uri: moved })).status).toBe(302);
+    expect((await authorize(urlQuery(1))).status).toBe(400);
+    expect(fetches).toBe(2);
   });
 });
 
