@@ -88,7 +88,7 @@ The authorization server, token storage, the approval page, and an MCP endpoint 
   - Tests: a code works one time. A wrong verifier, client or redirect address gives `invalid_grant`. An expired code gives `invalid_grant`. A rotated token works. The old refresh token then revokes the connection, and `lookupAccessToken` returns `null`. Firestore holds no raw token.
   - Modify `config/firestore.indexes.json`: add `fieldOverrides` with `"ttl": true` on `expiresAt` for `mcpAuthRequests`, `mcpAuthCodes`, `mcpAccessTokens` and `mcpRefreshTokens`. Add the composite index `mcpConnections` (`uid` ASC, `revokedAt` ASC, `createdAt` DESC).
 
-- [ ] Task 1.5: Authorization routes.
+- [x] Task 1.5: Authorization routes. 05a04e0
   - Create `src/oauth/rateLimit.ts`: `allow(key: string, max: number, windowSeconds: number): Promise<boolean>`, a fixed window counter in `mcpRateLimits/{key}`.
   - Create `src/oauth/routes.ts`: `oauthRouter(): express.Router` with these routes.
     - `GET /.well-known/oauth-authorization-server`: `issuer` is `MCP_PUBLIC_URL`. Include the four endpoints, `registration_endpoint`, `client_id_metadata_document_supported: true`, `code_challenge_methods_supported: ['S256']`, `grant_types_supported: ['authorization_code', 'refresh_token']`, `response_types_supported: ['code']`, `token_endpoint_auth_methods_supported: ['none']`, `scopes_supported: ['spendless']`.
