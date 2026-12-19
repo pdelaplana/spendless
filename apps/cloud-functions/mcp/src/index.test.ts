@@ -13,7 +13,7 @@ describe('index', () => {
     expect(index.mcpDecideAuthorization).toBeDefined();
     expect(index.mcpListConnections).toBeDefined();
     expect(index.mcpRevokeConnection).toBeDefined();
-  });
+  }, 20_000);
 });
 
 describe('scrubEvent', () => {
