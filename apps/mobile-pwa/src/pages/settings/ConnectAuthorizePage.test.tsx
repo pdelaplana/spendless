@@ -73,7 +73,9 @@ describe('ConnectAuthorizePage', () => {
 
     expect(mockUseRequest).toHaveBeenCalledWith('req1');
     expect(screen.getByText('Claude wants to connect to Spendless')).toBeInTheDocument();
-    expect(screen.getByText('Access goes to claude.ai')).toBeInTheDocument();
+    const host = screen.getByText('claude.ai');
+    expect(host.tagName).toBe('STRONG');
+    expect(host.parentElement).toHaveTextContent('Access goes to claude.ai');
     expect(screen.getByText('Read your expenses and your progress')).toBeInTheDocument();
     expect(screen.getByText('Add and edit expenses')).toBeInTheDocument();
     expect(screen.getByText('It cannot delete expenses')).toBeInTheDocument();

@@ -32,6 +32,13 @@ const Destination = styled.p`
   text-align: center;
 `;
 
+const DestinationLine = styled.p`
+  font-size: ${designSystem.typography.fontSize.base};
+  color: ${designSystem.colors.textPrimary};
+  margin: 0 0 ${designSystem.spacing.md} 0;
+  text-align: center;
+`;
+
 const Notice = styled.p`
   line-height: 1.6;
   color: ${designSystem.colors.textSecondary};
@@ -105,9 +112,9 @@ const ConnectAuthorizePage: React.FC = () => {
     return (
       <>
         <Heading>{t('connectAssistant.heading', { name: request.data.clientName })}</Heading>
-        <Destination>
-          {t('connectAssistant.destination', { host: request.data.redirectHost })}
-        </Destination>
+        <DestinationLine>
+          {t('connectAssistant.destination')} <strong>{request.data.redirectHost}</strong>
+        </DestinationLine>
 
         <IonCard>
           <IonCardHeader>

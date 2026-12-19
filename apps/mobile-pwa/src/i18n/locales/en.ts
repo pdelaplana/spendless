@@ -296,7 +296,7 @@ export default {
     connectAssistant: {
       title: 'Connect an assistant',
       heading: '{{name}} wants to connect to Spendless',
-      destination: 'Access goes to {{host}}',
+      destination: 'Access goes to',
       accessTitle: 'What this allows',
       accessRead: 'Read your expenses and your progress',
       accessWrite: 'Add and edit expenses',
