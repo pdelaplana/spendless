@@ -1,9 +1,40 @@
+import { createHash } from 'node:crypto';
 import Sentry from '@sentry/node';
 import admin from 'firebase-admin';
 import { params } from 'firebase-functions';
 import { stripe } from '../config/stripe';
 import { sendEmailNotification } from '../helpers/sendEmail';
 import type { Account } from '../types';
+
+const MCP_CONNECTIONS = 'mcpConnections';
+const MCP_ACCESS_TOKENS = 'mcpAccessTokens';
+const MCP_REFRESH_TOKENS = 'mcpRefreshTokens';
+const MCP_AUTH_CODES = 'mcpAuthCodes';
+const MCP_RATE_LIMITS = 'mcpRateLimits';
+const BATCH_SIZE = 400;
+
+// Connections go first: token validity is checked against the connection, so this cuts access
+// at once even if a later step fails.
+const deleteMcpData = async (userId: string) => {
+  const db = admin.firestore();
+
+  for (const name of [MCP_CONNECTIONS, MCP_ACCESS_TOKENS, MCP_REFRESH_TOKENS, MCP_AUTH_CODES]) {
+    while (true) {
+      const snapshot = await db.collection(name).where('uid', '==', userId).limit(BATCH_SIZE).get();
+      if (snapshot.empty) {
+        break;
+      }
+      const batch = db.batch();
+      for (const doc of snapshot.docs) {
+        batch.delete(doc.ref);
+      }
+      await batch.commit();
+    }
+  }
+
+  const userHash = createHash('sha256').update(userId).digest('hex');
+  await db.collection(MCP_RATE_LIMITS).doc(`tools:${userHash}`).delete();
+};
 
 export const deleteAccount = async ({
   userId,
@@ -51,6 +82,8 @@ export const deleteAccount = async ({
           });
         }
       }
+
+      await deleteMcpData(userId);
 
       // Delete subcollections first (periods and spending)
       // Note: Firestore doesn't automatically delete subcollections when a document is deleted

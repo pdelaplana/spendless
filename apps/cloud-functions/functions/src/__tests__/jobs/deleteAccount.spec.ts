@@ -10,6 +10,7 @@ jest.mock('firebase-admin', () => {
 
     get: jest.fn(),
     delete: jest.fn().mockResolvedValue({}),
+    batch: jest.fn(),
   };
 
   const mockBucket = {
@@ -117,12 +118,85 @@ describe('deleteAccount job', () => {
     ],
   };
 
+  const MCP_COLLECTIONS = ['mcpConnections', 'mcpAccessTokens', 'mcpRefreshTokens', 'mcpAuthCodes'];
+  const RATE_LIMIT_ID_USER1 =
+    'tools:0a041b9462caa4a31bac3567e0b6e6fd9100787db2ab433d96f6d178cabfce90';
+
+  type MockRef = { collection: string; id: string; delete: jest.Mock };
+  let events: string[];
+  let queries: { collection: string; args: unknown[]; limit?: number }[];
+  let commits: Record<string, number>;
+  let pendingDocs: Record<string, MockRef[]>;
+  let accountsDoc: jest.Mock;
+  let rateLimitDoc: jest.Mock;
+  let rateLimitDelete: jest.Mock;
+
+  const makeDocs = (collection: string, count: number): MockRef[] =>
+    Array.from({ length: count }, (_, i) => ({
+      collection,
+      id: `${collection}-${i}`,
+      delete: jest.fn(),
+    }));
+
   beforeEach(() => {
     jest.clearAllMocks();
 
+    events = [];
+    queries = [];
+    commits = {};
+    pendingDocs = {};
+    rateLimitDelete = jest.fn().mockImplementation(async () => {
+      events.push('delete:mcpRateLimits');
+    });
+    accountsDoc = jest.fn().mockReturnValue(mockAccountDocRef);
+    rateLimitDoc = jest.fn().mockReturnValue({ delete: rateLimitDelete });
+    mockAccountDocRef.delete.mockImplementation(async () => {
+      events.push('delete:account');
+    });
+
     // Setup mock Firestore responses
-    (admin.firestore().collection as jest.Mock).mockReturnValue({
-      doc: jest.fn().mockReturnValue(mockAccountDocRef),
+    (admin.firestore().collection as jest.Mock).mockImplementation((name: string) => {
+      if (MCP_COLLECTIONS.includes(name)) {
+        return {
+          where: (...args: unknown[]) => {
+            const query = { collection: name, args } as (typeof queries)[number];
+            queries.push(query);
+            return {
+              limit: (limit: number) => {
+                query.limit = limit;
+                return {
+                  get: async () => {
+                    const docs = (pendingDocs[name] ?? []).slice(0, limit);
+                    return { empty: docs.length === 0, docs: docs.map((ref) => ({ ref })) };
+                  },
+                };
+              },
+            };
+          },
+        };
+      }
+      if (name === 'mcpRateLimits') {
+        return { doc: rateLimitDoc };
+      }
+      return { doc: accountsDoc };
+    });
+    (admin.firestore().batch as jest.Mock).mockImplementation(() => {
+      const batched: MockRef[] = [];
+      return {
+        delete: (ref: MockRef) => {
+          batched.push(ref);
+          events.push(`delete:${ref.collection}`);
+        },
+        commit: async () => {
+          for (const ref of batched) {
+            pendingDocs[ref.collection] = pendingDocs[ref.collection].filter((d) => d !== ref);
+          }
+          const collection = batched[0]?.collection;
+          if (collection) {
+            commits[collection] = (commits[collection] ?? 0) + 1;
+          }
+        },
+      };
     });
 
     mockAccountDocRef.get.mockResolvedValue(mockAccountSnapshot);
@@ -245,6 +319,90 @@ describe('deleteAccount job', () => {
     expect(result).toEqual({
       success: false,
       message: expect.stringContaining('Test error'),
+    });
+  });
+  describe('assistant connections cleanup', () => {
+    it('queries each MCP collection by uid and deletes the documents', async () => {
+      for (const name of MCP_COLLECTIONS) {
+        pendingDocs[name] = makeDocs(name, 2);
+      }
+      const all = MCP_COLLECTIONS.flatMap((name) => [...pendingDocs[name]]);
+
+      const result = await deleteAccount({ userId: 'user1', userEmail: 'user@example.com' });
+
+      expect(result.success).toBe(true);
+      for (const name of MCP_COLLECTIONS) {
+        const query = queries.find((q) => q.collection === name);
+        expect(query?.args).toEqual(['uid', '==', 'user1']);
+        expect(query?.limit).toBe(400);
+        expect(events.filter((e) => e === `delete:${name}`)).toHaveLength(2);
+      }
+      expect(all.every((ref) => !pendingDocs[ref.collection].includes(ref))).toBe(true);
+    });
+
+    it('deletes connections before tokens and codes', async () => {
+      for (const name of MCP_COLLECTIONS) {
+        pendingDocs[name] = makeDocs(name, 1);
+      }
+
+      await deleteAccount({ userId: 'user1', userEmail: 'user@example.com' });
+
+      const order = events.filter((e) => e !== 'delete:account' && e !== 'delete:mcpRateLimits');
+      expect(order[0]).toBe('delete:mcpConnections');
+      expect(new Set(order.slice(1))).toEqual(
+        new Set(['delete:mcpAccessTokens', 'delete:mcpRefreshTokens', 'delete:mcpAuthCodes']),
+      );
+    });
+
+    it('deletes the tool rate limit document keyed by the SHA-256 of the user ID', async () => {
+      await deleteAccount({ userId: 'user1', userEmail: 'user@example.com' });
+
+      expect(rateLimitDoc).toHaveBeenCalledWith(RATE_LIMIT_ID_USER1);
+      expect(rateLimitDelete).toHaveBeenCalledTimes(1);
+    });
+
+    it('deletes more than 400 documents over several commits', async () => {
+      pendingDocs.mcpRefreshTokens = makeDocs('mcpRefreshTokens', 850);
+
+      const result = await deleteAccount({ userId: 'user1', userEmail: 'user@example.com' });
+
+      expect(result.success).toBe(true);
+      expect(pendingDocs.mcpRefreshTokens).toHaveLength(0);
+      expect(commits.mcpRefreshTokens).toBe(3);
+    });
+
+    it('runs the rest of the job when the user has no MCP documents', async () => {
+      const result = await deleteAccount({ userId: 'user1', userEmail: 'user@example.com' });
+
+      expect(result.success).toBe(true);
+      expect(admin.firestore().batch).not.toHaveBeenCalled();
+      expect(mockAccountDocRef.delete).toHaveBeenCalled();
+      expect(admin.auth().deleteUser).toHaveBeenCalledWith('user1');
+    });
+
+    it('cleans up MCP data before the account document is deleted', async () => {
+      pendingDocs.mcpConnections = makeDocs('mcpConnections', 1);
+
+      await deleteAccount({ userId: 'user1', userEmail: 'user@example.com' });
+
+      const accountAt = events.indexOf('delete:account');
+      expect(accountAt).toBeGreaterThan(-1);
+      expect(events.indexOf('delete:mcpConnections')).toBeLessThan(accountAt);
+      expect(events.indexOf('delete:mcpRateLimits')).toBeLessThan(accountAt);
+    });
+
+    it('aborts before deleting the account when the cleanup fails', async () => {
+      pendingDocs.mcpConnections = makeDocs('mcpConnections', 1);
+      (admin.firestore().batch as jest.Mock).mockImplementation(() => ({
+        delete: jest.fn(),
+        commit: jest.fn().mockRejectedValue(new Error('commit failed')),
+      }));
+
+      const result = await deleteAccount({ userId: 'user1', userEmail: 'user@example.com' });
+
+      expect(result).toEqual({ success: false, message: expect.stringContaining('commit failed') });
+      expect(mockAccountDocRef.delete).not.toHaveBeenCalled();
+      expect(admin.auth().deleteUser).not.toHaveBeenCalled();
     });
   });
 });
