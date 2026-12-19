@@ -242,7 +242,7 @@ The settings page, disconnect, account deletion cleanup and text.
   - Add the `connectedAssistants` text group to `en.ts` and `pt.ts`.
   - Tests: the page shows the address and two connections. The empty state shows with no connection. Disconnect calls the mutation with the connection ID after the alert. Copy writes the address to the clipboard.
 
-- [ ] Task 3.3: Account deletion cleanup.
+- [x] Task 3.3: Account deletion cleanup. 27d4f8e
   - Modify `apps/cloud-functions/functions/src/jobs/deleteAccount.ts`: before the account document is deleted, delete each document where `uid == userId` in `mcpConnections`, `mcpAccessTokens`, `mcpRefreshTokens` and `mcpAuthCodes`. Delete `mcpRateLimits/tools:{userId}`.
   - Use the collection names as string constants in that file. The CommonJS codebase cannot import from the new codebase.
   - Test in `apps/cloud-functions/functions/src/__tests__/jobs/`: the job queries the four collections with the user ID and deletes the documents that come back.
