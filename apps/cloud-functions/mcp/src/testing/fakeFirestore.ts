@@ -122,14 +122,24 @@ export class DocRef {
   }
 }
 
-const millis = (value: unknown) =>
+const comparable = (value: unknown) =>
   typeof (value as { toMillis?: unknown })?.toMillis === 'function'
     ? (value as { toMillis: () => number }).toMillis()
-    : (value as number);
+    : typeof value === 'boolean'
+      ? Number(value)
+      : (value as number | string);
+
+const compare = (a: unknown, b: unknown) => {
+  const left = comparable(a);
+  const right = comparable(b);
+  if (left === right) return 0;
+  return left < right ? -1 : 1;
+};
 
 class CollectionRef {
   private filters: Array<[string, unknown]> = [];
-  private order?: [string, 'asc' | 'desc'];
+  private orders: Array<[string, 'asc' | 'desc']> = [];
+  private max?: number;
 
   constructor(
     private readonly fs: FakeFirestore,
@@ -146,7 +156,12 @@ class CollectionRef {
   }
 
   orderBy(field: string, direction: 'asc' | 'desc' = 'asc') {
-    this.order = [field, direction];
+    this.orders.push([field, direction]);
+    return this;
+  }
+
+  limit(count: number) {
+    this.max = count;
     return this;
   }
 
@@ -154,11 +169,16 @@ class CollectionRef {
     let entries = [...this.fs.table(this.name)].filter(([, data]) =>
       this.filters.every(([field, value]) => data[field] === value),
     );
-    if (this.order) {
-      const [field, direction] = this.order;
-      const sign = direction === 'desc' ? -1 : 1;
-      entries = entries.sort(([, a], [, b]) => sign * (millis(a[field]) - millis(b[field])));
+    if (this.orders.length > 0) {
+      entries = entries.sort(([, a], [, b]) => {
+        for (const [field, direction] of this.orders) {
+          const result = compare(a[field], b[field]) * (direction === 'desc' ? -1 : 1);
+          if (result !== 0) return result;
+        }
+        return 0;
+      });
     }
+    if (this.max !== undefined) entries = entries.slice(0, this.max);
     const docs = entries.map(([id, data]) => ({
       id,
       exists: true,
