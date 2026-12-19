@@ -200,7 +200,7 @@ The six tools, the server instructions and the tool rate limit.
   - Modify `config/firestore.indexes.json`: add the `spending` composite indexes that these queries need and that the file does not have. Candidates: (`periodId`, `category`, `date` DESC), (`periodId`, `walletId`, `date` DESC), (`category`, `date` DESC), (`walletId`, `date` DESC).
   - Tests: the default call filters on the current period. A free user with `from` 60 days ago gets a query that starts 30 days ago, and the note. `limit: 500` is refused. The second page starts after the cursor. Tags `food` (3 times) and `gift` (1 time) come back in that order. A 51st tag is dropped.
 
-- [ ] Task 2.6: `get_progress`.
+- [x] Task 2.6: `get_progress`. 45cb2ca
   - Create `src/tools/getProgress.ts`. Mark it read-only.
   - Current period: sum the expenses of the period that are dated on or after `historyStart`. `spent` is the sum of those dated now or earlier. `scheduled` is the sum of those with a future date. `left` is `targetSpend - spent - scheduled`.
   - Return `period: { name, startAt, endAt, daysLeft }`, `targetSpend`, `spent`, `scheduled`, `left`, `wallets: [{ name, limit, spent, available }]`, `categories: [{ category, label, total }]`, `currency`, `plan`, `pastPeriods`.
