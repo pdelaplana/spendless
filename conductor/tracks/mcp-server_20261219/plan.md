@@ -189,7 +189,7 @@ The six tools, the server instructions and the tool rate limit.
   - Set `updatedAt`. Do not change `periodId`, `createdAt` or `accountId`.
   - Tests: a mood update changes only `emotionalState` and `updatedAt`. An amount change updates the wallet balance. A wallet change updates two wallets. An ID of a different user is not found, because the path uses the token `uid`.
 
-- [ ] Task 2.5: `list_expenses` and `list_tags`.
+- [x] Task 2.5: `list_expenses` and `list_tags`. a705c58
   - Create `src/tools/listExpenses.ts`. Input: `from`, `to`, `category`, `walletName`, `limit` (default 20, maximum 100), `cursor`. Order by `date` descending.
   - With no date range, filter `periodId` to the current period. With a date range, filter on `date` across periods.
   - Raise `from` to `historyStart` for a plan that is not `premium`. In that case, add `note: 'History older than 30 days needs premium.'` to the result.
