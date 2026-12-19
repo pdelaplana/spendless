@@ -56,7 +56,7 @@
       ],
       "headers": [
         {
-          "source": "**",
+          "source": "/connect/**",
           "headers": [
             {
               "key": "X-Frame-Options",
