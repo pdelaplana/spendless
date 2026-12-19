@@ -1,7 +1,8 @@
-import { defineString } from 'firebase-functions/params';
+import { defineInt, defineString } from 'firebase-functions/params';
 
 const mcpPublicUrl = defineString('MCP_PUBLIC_URL');
 const appUrlParam = defineString('APP_URL');
+const trustProxyHopsParam = defineInt('TRUST_PROXY_HOPS', { default: 2 });
 
 export const SCOPE = 'spendless';
 export const PENDING_REQUEST_TTL = 600;
@@ -16,3 +17,5 @@ export const publicUrl = (): string => stripTrailingSlash(mcpPublicUrl.value());
 export const appUrl = (): string => stripTrailingSlash(appUrlParam.value());
 
 export const resourceUrl = (): URL => new URL(`${publicUrl()}/mcp`);
+
+export const trustProxyHops = (): number => trustProxyHopsParam.value();
