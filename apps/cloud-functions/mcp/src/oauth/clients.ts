@@ -2,41 +2,23 @@ import { FieldValue } from 'firebase-admin/firestore';
 import { z } from 'zod';
 import { db } from '../firebase.js';
 import { fetchClientMetadata } from './cimd.js';
+import {
+  MAX_CLIENT_NAME_LENGTH,
+  type OAuthClient,
+  assertRedirectUris,
+  defaultClientName,
+} from './clientRules.js';
 import { randomToken } from './crypto.js';
 
-export type OAuthClient = {
-  clientId: string;
-  clientName: string;
-  redirectUris: string[];
-};
+export { assertRedirectUris };
+export type { OAuthClient };
 
-const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]']);
+const STORED_CLIENT_ID = /^[A-Za-z0-9_-]{1,128}$/;
 
 const registrationSchema = z.object({
   redirect_uris: z.array(z.string()).min(1),
-  client_name: z.string().max(100).optional(),
+  client_name: z.string().max(MAX_CLIENT_NAME_LENGTH).optional(),
 });
-
-export function assertRedirectUris(uris: string[]): void {
-  for (const uri of uris) {
-    let parsed: URL;
-    try {
-      parsed = new URL(uri);
-    } catch {
-      throw new Error('Invalid redirect address');
-    }
-    const allowed =
-      parsed.protocol === 'https:' ||
-      (parsed.protocol === 'http:' && LOOPBACK_HOSTS.has(parsed.hostname));
-    if (!allowed) {
-      throw new Error('Redirect address must use https, or http on a loopback host');
-    }
-  }
-}
-
-export function defaultClientName(redirectUris: string[]): string {
-  return new URL(redirectUris[0]).host;
-}
 
 export async function registerClient(body: unknown): Promise<OAuthClient> {
   const parsed = registrationSchema.safeParse(body);
@@ -62,6 +44,9 @@ export async function registerClient(body: unknown): Promise<OAuthClient> {
 export async function resolveClient(clientId: string): Promise<OAuthClient | null> {
   if (URL.canParse(clientId)) {
     return fetchClientMetadata(clientId);
+  }
+  if (!STORED_CLIENT_ID.test(clientId)) {
+    return null;
   }
   const snapshot = await db.collection('mcpClients').doc(clientId).get();
   if (!snapshot.exists) {

@@ -45,6 +45,18 @@ describe('assertRedirectUris', () => {
     expect(() => assertRedirectUris([uri])).toThrow();
   });
 
+  it('accepts 10 addresses and rejects 11', () => {
+    const uri = 'https://app.example.com/cb';
+    expect(() => assertRedirectUris(Array(10).fill(uri))).not.toThrow();
+    expect(() => assertRedirectUris(Array(11).fill(uri))).toThrow(/too many/i);
+  });
+
+  it('accepts an address of 2048 characters and rejects 2049', () => {
+    const base = 'https://app.example.com/';
+    expect(() => assertRedirectUris([base + 'a'.repeat(2048 - base.length)])).not.toThrow();
+    expect(() => assertRedirectUris([base + 'a'.repeat(2049 - base.length)])).toThrow(/too long/i);
+  });
+
   it('rejects the list when one address is not allowed', () => {
     expect(() =>
       assertRedirectUris(['https://app.example.com/cb', 'http://app.example.com/cb']),
@@ -133,6 +145,15 @@ describe('resolveClient', () => {
     expect(docMock).toHaveBeenCalledWith('abc123');
     expect(fetchMetadataMock).not.toHaveBeenCalled();
   });
+
+  it.each(['', 'a/b', 'a b', '../mcpClients', 'a'.repeat(129)])(
+    'returns null for the malformed ID %j without reading Firestore',
+    async (id) => {
+      await expect(resolveClient(id)).resolves.toBeNull();
+      expect(collectionMock).not.toHaveBeenCalled();
+      expect(fetchMetadataMock).not.toHaveBeenCalled();
+    },
+  );
 
   it('returns null for an unknown ID', async () => {
     getMock.mockResolvedValue({ exists: false, data: () => undefined });
