@@ -75,7 +75,11 @@ export class FakeFirestore {
         table.set(ref.id, { ...data });
       } else if (op === 'update') {
         const existing = table.get(ref.id);
-        if (!existing) throw new Error(`NOT_FOUND: ${ref.collectionName}/${ref.id}`);
+        if (!existing) {
+          throw Object.assign(new Error(`5 NOT_FOUND: ${ref.collectionName}/${ref.id}`), {
+            code: 5,
+          });
+        }
         table.set(ref.id, { ...existing, ...data });
       } else {
         table.delete(ref.id);

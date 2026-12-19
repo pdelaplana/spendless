@@ -76,7 +76,7 @@ const storedExpense = (overrides: Record<string, unknown> = {}) => ({
   recurring: false,
   personalReflections: [],
   emotionalState: 'neutral',
-  emotionalContext: [],
+  emotionalContext: ['Just because'],
   satisfactionRating: 3,
   necessityRating: 2,
   createdAt: ts('2026-12-05T12:00:00Z'),
@@ -195,6 +195,14 @@ describe('update_expense input', () => {
     expect(() => config.inputSchema.parse({ expenseId: 'x'.repeat(129), mood: 'happy' })).toThrow();
   });
 
+  it('refuses the expenseId values . and ..', () => {
+    expect(() => config.inputSchema.parse({ expenseId: '.', mood: 'happy' })).toThrow();
+    expect(() => config.inputSchema.parse({ expenseId: '..', mood: 'happy' })).toThrow();
+    expect(config.inputSchema.parse({ expenseId: '.a', mood: 'happy' })).toMatchObject({
+      expenseId: '.a',
+    });
+  });
+
   it('allows moodContexts without mood', () => {
     expect(
       config.inputSchema.parse({ expenseId: 'e1', moodContexts: ['Just because'] }),
@@ -235,10 +243,16 @@ describe('update_expense', () => {
     expect(JSON.parse(result.content[0].text)).toEqual(result.structuredContent);
   });
 
+  it('a mood update leaves a non-empty emotionalContext unchanged', async () => {
+    seed();
+    await run({ expenseId: 'e1', mood: 'sad' });
+    expect(stored().emotionalContext).toEqual(['Just because']);
+  });
+
   it('writes moodContexts to emotionalContext', async () => {
     seed();
-    await run({ expenseId: 'e1', moodContexts: ['Just because'] });
-    expect(stored().emotionalContext).toEqual(['Just because']);
+    await run({ expenseId: 'e1', moodContexts: ['Great news'] });
+    expect(stored().emotionalContext).toEqual(['Great news']);
   });
 
   it('an amount change recomputes the wallet once', async () => {
@@ -261,6 +275,16 @@ describe('update_expense', () => {
     expect(wallet('w2')?.currentBalance).toBe(20);
     expect(result.structuredContent?.expense.wallet).toBe('Fun');
     expect(result.structuredContent?.wallet).toMatchObject({ name: 'Fun', spent: 20 });
+  });
+
+  it('an amount and a wallet change recompute each of the two wallets exactly once', async () => {
+    seed();
+    const updates = countWalletUpdates();
+    const result = await run({ expenseId: 'e1', amount: 35, wallet: 'Fun' });
+    expect([...updates].sort()).toEqual(['w1', 'w2']);
+    expect(wallet('w1')?.currentBalance).toBe(0);
+    expect(wallet('w2')?.currentBalance).toBe(35);
+    expect(result.structuredContent?.balancePending).toBe(false);
   });
 
   it('naming the current wallet changes no balance', async () => {
@@ -421,6 +445,106 @@ describe('update_expense', () => {
     });
     expect(Sentry.captureException).toHaveBeenCalledTimes(1);
     expect(config.description).toMatch(/balancePending/);
+  });
+
+  it('recomputes the other wallet when one of the two recomputes fails', async () => {
+    seed();
+    failWalletUpdate('w1');
+    const updates = countWalletUpdates();
+    const result = await run({ expenseId: 'e1', wallet: 'Fun' });
+    expect(updates).toEqual(['w2', 'w1']);
+    expect(wallet('w2')?.currentBalance).toBe(20);
+    expect(result.structuredContent).toMatchObject({
+      wallet: { name: 'Fun', spent: 20 },
+      balancePending: true,
+    });
+    expect(Sentry.captureException).toHaveBeenCalledTimes(1);
+  });
+
+  it('still recomputes the old wallet when the new wallet recompute fails', async () => {
+    seed();
+    failWalletUpdate('w2');
+    const result = await run({ expenseId: 'e1', wallet: 'Fun' });
+    expect(wallet('w1')?.currentBalance).toBe(0);
+    expect(result.structuredContent).toMatchObject({
+      wallet: { name: 'Fun', spent: null, available: null },
+      balancePending: true,
+    });
+  });
+
+  it('skips the balance recompute for an expense with no walletId', async () => {
+    seed();
+    for (const walletId of ['', undefined]) {
+      db.table('accounts/u1/spending').set('e3', storedExpense({ walletId }));
+      const updates = countWalletUpdates();
+      const result = await run({ expenseId: 'e3', amount: 50 });
+      expect(updates).toEqual([]);
+      expect(result.isError).toBeUndefined();
+      expect(result.structuredContent?.balancePending).toBe(false);
+      expect(Sentry.captureException).not.toHaveBeenCalled();
+    }
+  });
+
+  it('recomputes only the new wallet when the stored walletId is empty', async () => {
+    seed();
+    db.table('accounts/u1/spending').set('e3', storedExpense({ walletId: '' }));
+    const updates = countWalletUpdates();
+    const result = await run({ expenseId: 'e3', wallet: 'Fun' });
+    expect(updates).toEqual(['w2']);
+    expect(result.structuredContent?.balancePending).toBe(false);
+  });
+
+  it('treats a blank wallet as absent', async () => {
+    seed();
+    db.table('accounts/u1/spending').set('e3', storedExpense({ walletId: 'w2' }));
+    const updates = countWalletUpdates();
+    const result = await run({ expenseId: 'e3', wallet: '   ', mood: 'happy' });
+    expect(result.isError).toBeUndefined();
+    expect(db.table('accounts/u1/spending').get('e3')?.walletId).toBe('w2');
+    expect(updates).toEqual([]);
+  });
+
+  it('is not found when the expense is deleted between the read and the write', async () => {
+    seed();
+    const original = db.collection.bind(db);
+    db.collection = (name: string) => {
+      const collection = original(name);
+      if (name !== 'accounts/u1/spending') return collection;
+      const doc = collection.doc.bind(collection);
+      collection.doc = (id?: string) => {
+        const ref = doc(id);
+        const get = ref.get.bind(ref);
+        ref.get = async () => {
+          const snapshot = await get();
+          db.table('accounts/u1/spending').delete('e1');
+          return snapshot;
+        };
+        return ref;
+      };
+      return collection;
+    };
+    const result = await run({ expenseId: 'e1', mood: 'happy' });
+    expect(result).toEqual({
+      isError: true,
+      content: [{ type: 'text', text: 'Expense not found.' }],
+    });
+  });
+
+  it('rethrows other errors of the update call', async () => {
+    seed();
+    const original = db.collection.bind(db);
+    db.collection = (name: string) => {
+      const collection = original(name);
+      if (name !== 'accounts/u1/spending') return collection;
+      const doc = collection.doc.bind(collection);
+      collection.doc = (id?: string) => {
+        const ref = doc(id);
+        ref.update = async () => Promise.reject(new Error('boom'));
+        return ref;
+      };
+      return collection;
+    };
+    await expect(run({ expenseId: 'e1', mood: 'happy' })).rejects.toThrow('boom');
   });
 
   it('reports the message when no account setup exists', async () => {

@@ -199,7 +199,7 @@ export const expenseUpdateInput = z
       .string()
       .min(1)
       .max(128)
-      .refine((id) => !id.includes('/'), 'must not contain /')
+      .refine((id) => !id.includes('/') && id !== '.' && id !== '..', 'invalid expense id')
       .describe('The id returned by add_expense or list_expenses.'),
     ...z.object(expenseFields).partial().shape,
   })

@@ -24,6 +24,19 @@ const outputSchema = z.object({
 
 const notFound = () => new ToolMessage('Expense not found.');
 
+const GRPC_NOT_FOUND = 5;
+
+const isNotFound = (error: unknown) => (error as { code?: unknown })?.code === GRPC_NOT_FOUND;
+
+async function recompute(uid: string, periodId: string, walletId: string) {
+  try {
+    return await recomputeWalletBalance(uid, periodId, walletId);
+  } catch (error) {
+    Sentry.captureException(error);
+    return null;
+  }
+}
+
 export function registerUpdateExpense(server: McpServer, uid: string) {
   server.registerTool(
     'update_expense',
@@ -50,8 +63,7 @@ export function registerUpdateExpense(server: McpServer, uid: string) {
         if (ctx.historyStart && stored.date.toDate() < ctx.historyStart) throw notFound();
 
         const wallets = await loadPeriodWallets(uid, stored.periodId);
-        const newWallet =
-          input.wallet === undefined ? undefined : findWallet(wallets, input.wallet);
+        const newWallet = input.wallet?.trim() ? findWallet(wallets, input.wallet) : undefined;
         if (input.date && ctx.historyStart && input.date < ctx.historyStart) {
           throw new ToolMessage('Older than 30 days. Older history needs premium.');
         }
@@ -71,7 +83,12 @@ export function registerUpdateExpense(server: McpServer, uid: string) {
         }
         if (input.necessityRating !== undefined) changes.necessityRating = input.necessityRating;
         changes.updatedAt = Timestamp.now();
-        await ref.update(changes);
+        try {
+          await ref.update(changes);
+        } catch (error) {
+          if (isNotFound(error)) throw notFound();
+          throw error;
+        }
         const updated: SpendDoc = { ...stored, ...changes };
 
         const walletChanged = updated.walletId !== stored.walletId;
@@ -85,21 +102,22 @@ export function registerUpdateExpense(server: McpServer, uid: string) {
           spendingLimit: 0,
         };
         let balancePending = false;
-        if (walletChanged || amountChanged) {
-          try {
-            wallet = await recomputeWalletBalance(uid, stored.periodId, updated.walletId);
-            if (walletChanged && stored.walletId) {
-              await recomputeWalletBalance(uid, stored.periodId, stored.walletId);
-            }
-          } catch (error) {
-            Sentry.captureException(error);
-            balancePending = true;
-          }
+        let newPending = false;
+        if ((walletChanged || amountChanged) && updated.walletId) {
+          const [fresh, old] = await Promise.all([
+            recompute(uid, stored.periodId, updated.walletId),
+            walletChanged && stored.walletId
+              ? recompute(uid, stored.periodId, stored.walletId)
+              : undefined,
+          ]);
+          newPending = fresh === null;
+          balancePending = newPending || old === null;
+          if (fresh) wallet = fresh;
         }
         const names = Object.fromEntries(wallets.map((item) => [item.id, item.name]));
         const result = {
           expense: toExpense(snapshot.id, updated, names),
-          wallet: walletSummary(wallet, balancePending),
+          wallet: walletSummary(wallet, newPending),
           balancePending,
         };
         return {

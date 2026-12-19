@@ -69,3 +69,10 @@ describe('FakeFirestore queries', () => {
     expect(next.docs.map((d) => d.id)).toEqual(['b', 'a']);
   });
 });
+
+describe('FakeFirestore update', () => {
+  it('fails with the gRPC not-found code for a missing document', async () => {
+    const db = new FakeFirestore();
+    await expect(db.collection('s').doc('x').update({ a: 1 })).rejects.toMatchObject({ code: 5 });
+  });
+});
