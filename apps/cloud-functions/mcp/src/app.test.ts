@@ -1,3 +1,4 @@
+import { createRequire } from 'node:module';
 import express from 'express';
 import { Timestamp } from 'firebase-admin/firestore';
 import request from 'supertest';
@@ -82,6 +83,14 @@ beforeEach(() => {
 afterEach(() => {
   vi.useRealTimers();
   vi.unstubAllEnvs();
+});
+
+describe('SDK Express adapter', () => {
+  it('loads Express 5, as a production install does', () => {
+    const adapterEntry = createRequire(import.meta.url).resolve('@modelcontextprotocol/express');
+    const { version } = createRequire(adapterEntry)('express/package.json') as { version: string };
+    expect(version).toMatch(/^5\./);
+  });
 });
 
 describe('POST /mcp authentication', () => {
