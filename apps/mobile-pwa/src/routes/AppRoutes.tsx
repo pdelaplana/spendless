@@ -13,6 +13,7 @@ import OnboardingFlowV2 from '@/pages/onboarding/OnboardingFlowV2';
 import ProfileInformationPage from '@/pages/profile/ProfileInformationPage';
 import ProfilePage from '@/pages/profile/ProfilePage';
 import ConnectAuthorizePage from '@/pages/settings/ConnectAuthorizePage';
+import ConnectedAssistantsPage from '@/pages/settings/ConnectedAssistantsPage';
 import SettingsPage from '@/pages/settings/SettingsPage';
 import AiInsightDetailPage from '@/pages/spending/AiInsightDetailPage';
 import AiInsightsListPage from '@/pages/spending/AiInsightsListPage';
@@ -117,6 +118,9 @@ const SettingsRoutes: React.FC = () => {
     <Switch>
       <ProtectedRoute path={ROUTES.SETTINGS} exact={true}>
         <SettingsPage />
+      </ProtectedRoute>
+      <ProtectedRoute path={ROUTES.SETTINGS_ASSISTANTS} exact={true}>
+        <ConnectedAssistantsPage />
       </ProtectedRoute>
     </Switch>
   );

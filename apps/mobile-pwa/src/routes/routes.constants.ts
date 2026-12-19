@@ -26,6 +26,7 @@ export const ROUTES = {
   SPENDING_COACH_SESSION: '/spending/coach/:sessionId',
   PROFILE: '/profile',
   SETTINGS: '/settings',
+  SETTINGS_ASSISTANTS: '/settings/assistants',
   SUBSCRIPTION_SUCCESS: '/subscription/success',
   SUBSCRIPTION_CANCEL: '/subscription/cancel',
   FEEDBACK: '/feedback',
