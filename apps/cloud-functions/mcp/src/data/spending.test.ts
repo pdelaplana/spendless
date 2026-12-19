@@ -168,4 +168,21 @@ describe('toExpense', () => {
       necessityRating: 0,
     });
   });
+
+  it('returns the mood as a string and falls back to neutral', () => {
+    const base = {
+      date: Timestamp.fromDate(NOW),
+      category: 'want',
+      amount: 1,
+      description: 'Tea',
+      walletId: 'w1',
+    } as never;
+    const moodOf = (emotionalState: unknown) =>
+      toExpense('e1', { ...(base as object), emotionalState } as never, {}).mood;
+    expect(moodOf(5)).toBe('5');
+    expect(moodOf('calm')).toBe('calm');
+    expect(moodOf(undefined)).toBe('neutral');
+    expect(moodOf(null)).toBe('neutral');
+    expect(moodOf('')).toBe('neutral');
+  });
 });

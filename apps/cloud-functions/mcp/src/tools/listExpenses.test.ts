@@ -731,6 +731,23 @@ describe('list_expenses wallet filter over many periods', () => {
     expect(pages.flat()).toEqual(['z-old', 'm-mid', 'a-new']);
   });
 
+  it('orders dates that differ only in nanoseconds like Firestore and loses none', async () => {
+    seedMany();
+    add('a-hi', { date: new Timestamp(1780315200, 500), periodId: 'm34', walletId: 'mw34' });
+    add('z-lo', { date: new Timestamp(1780315200, 100), periodId: 'm0', walletId: 'mw0' });
+    const pages = await walk(1);
+    expect(pages.flat()).toEqual(['a-hi', 'z-lo']);
+  });
+
+  it('orders document ids by UTF-8 bytes across chunks', async () => {
+    seedMany();
+    const date = ts('2026-06-01T12:00:00Z');
+    add('\uE000', { date, periodId: 'm34', walletId: 'mw34' });
+    add('\u{10000}', { date, periodId: 'm0', walletId: 'mw0' });
+    const pages = await walk(1);
+    expect(pages.flat()).toEqual(['\u{10000}', '\uE000']);
+  });
+
   it('runs 2 spending queries per page for 36 wallets', async () => {
     seedMany();
     add('e1', { periodId: 'm1', walletId: 'mw1' });

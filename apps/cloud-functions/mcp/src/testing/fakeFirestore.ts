@@ -136,9 +136,29 @@ const comparable = (value: unknown) =>
         ? Number(value)
         : (value as number | string);
 
+const timeParts = (value: unknown): [number, number] | null => {
+  const stamp = value as { seconds?: unknown; nanoseconds?: unknown };
+  if (typeof stamp?.seconds === 'number' && typeof stamp.nanoseconds === 'number') {
+    return [stamp.seconds, stamp.nanoseconds];
+  }
+  if (value instanceof Date) {
+    const millis = value.getTime();
+    return [Math.floor(millis / 1000), (((millis % 1000) + 1000) % 1000) * 1_000_000];
+  }
+  return null;
+};
+
 const compare = (a: unknown, b: unknown) => {
+  const leftTime = timeParts(a);
+  const rightTime = timeParts(b);
+  if (leftTime && rightTime) {
+    return leftTime[0] - rightTime[0] || leftTime[1] - rightTime[1];
+  }
   const left = comparable(a);
   const right = comparable(b);
+  if (typeof left === 'string' && typeof right === 'string') {
+    return Buffer.compare(Buffer.from(left, 'utf8'), Buffer.from(right, 'utf8'));
+  }
   if (left === right) return 0;
   return left < right ? -1 : 1;
 };

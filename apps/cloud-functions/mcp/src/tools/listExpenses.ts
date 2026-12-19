@@ -103,10 +103,13 @@ const chunk = <T>(items: T[], size: number) =>
 type Row = { id: string; data: () => unknown };
 
 const rowOrder = (a: Row, b: Row) => {
-  const byDate = (b.data() as SpendDoc).date.toMillis() - (a.data() as SpendDoc).date.toMillis();
-  if (byDate !== 0) return byDate;
-  if (a.id === b.id) return 0;
-  return a.id < b.id ? 1 : -1;
+  const left = (a.data() as SpendDoc).date;
+  const right = (b.data() as SpendDoc).date;
+  return (
+    right.seconds - left.seconds ||
+    right.nanoseconds - left.nanoseconds ||
+    Buffer.compare(Buffer.from(b.id, 'utf8'), Buffer.from(a.id, 'utf8'))
+  );
 };
 
 const reply = (result: z.infer<typeof outputSchema>) => ({
@@ -192,8 +195,9 @@ export function registerListExpenses(server: McpServer, uid: string) {
         };
         const groups = walletIds ? chunk(walletIds, WALLET_IDS_PER_QUERY) : [null];
         const results = await Promise.all(groups.map((group) => buildQuery(group).get()));
-        const merged = (results.length === 1 ? results[0].docs : results.flatMap((r) => r.docs))
-          .sort(results.length === 1 ? () => 0 : rowOrder)
+        const merged = results
+          .flatMap((r) => r.docs)
+          .sort(rowOrder)
           .slice(0, input.limit + 1);
         const snapshot = { docs: merged };
 

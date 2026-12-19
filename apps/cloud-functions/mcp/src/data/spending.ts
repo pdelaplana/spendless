@@ -94,7 +94,7 @@ export function toExpense(
     wallet: walletNames[doc.walletId as string] ?? '',
     notes: doc.notes ?? '',
     tags: doc.tags ?? [],
-    mood: doc.emotionalState || 'neutral',
+    mood: doc.emotionalState ? String(doc.emotionalState) : 'neutral',
     moodContexts: doc.emotionalContext ?? [],
     satisfactionRating: doc.satisfactionRating ?? 0,
     necessityRating: doc.necessityRating ?? 0,

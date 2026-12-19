@@ -70,6 +70,27 @@ describe('FakeFirestore queries', () => {
   });
 });
 
+describe('FakeFirestore ordering', () => {
+  it('orders timestamps by seconds then nanoseconds', async () => {
+    const db = new FakeFirestore();
+    db.table('t').set('a', { date: new Timestamp(10, 100) });
+    db.table('t').set('b', { date: new Timestamp(10, 500) });
+    db.table('t').set('c', { date: new Timestamp(9, 900) });
+    const snap = await db.collection('t').orderBy('date', 'desc').get();
+    expect(snap.docs.map((d) => d.id)).toEqual(['b', 'a', 'c']);
+    const after = await db.collection('t').where('date', '>', new Timestamp(10, 100)).get();
+    expect(after.docs.map((d) => d.id)).toEqual(['b']);
+  });
+
+  it('orders document ids by UTF-8 bytes', async () => {
+    const db = new FakeFirestore();
+    db.table('t').set('\uE000', { n: 1 });
+    db.table('t').set('\u{10000}', { n: 1 });
+    const snap = await db.collection('t').orderBy(FieldPath.documentId(), 'asc').get();
+    expect(snap.docs.map((d) => d.id)).toEqual(['\uE000', '\u{10000}']);
+  });
+});
+
 describe('FakeFirestore update', () => {
   it('fails with the gRPC not-found code for a missing document', async () => {
     const db = new FakeFirestore();
