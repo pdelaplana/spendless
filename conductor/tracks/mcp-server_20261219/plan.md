@@ -74,7 +74,7 @@ The authorization server, token storage, the approval page, and an MCP endpoint 
   - Each redirect address must be `https:` or a loopback `http:` address.
   - Tests: `http://` metadata URL is refused. A host that resolves to `10.0.0.5` or `169.254.169.254` is refused. A 70 KB body is refused. A document with a different `client_id` is refused. `registerClient` with no `redirect_uris` throws. `resolveClient` returns `null` for an unknown ID.
 
-- [ ] Task 1.4: Authorization store.
+- [x] Task 1.4: Authorization store. d663f4d
   - Create `src/oauth/store.ts` with these functions. Types: `PendingRequest = { clientId, clientName, redirectUri, codeChallenge, state?: string, expiresAt }`. `TokenPair = { accessToken, refreshToken, expiresIn: 3600 }`.
     - `createPendingRequest(data: Omit<PendingRequest, 'expiresAt'>): Promise<string>` returns the request ID.
     - `getPendingRequest(id: string): Promise<PendingRequest | null>` returns `null` for an expired request.
