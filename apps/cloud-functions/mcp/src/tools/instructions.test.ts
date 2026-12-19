@@ -25,6 +25,7 @@ describe('SERVER_INSTRUCTIONS', () => {
     '3 days',
     'one time',
     'YYYY-MM-DD',
+    'utcOffsetMinutes',
   ])('contains %s', (phrase) => {
     expect(SERVER_INSTRUCTIONS).toContain(phrase);
   });

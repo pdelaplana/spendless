@@ -9,13 +9,16 @@ import { TOO_OLD, ToolMessage } from './errors.js';
 import { guarded } from './guard.js';
 import {
   CATEGORIES,
+  DATE_WINDOW_MESSAGE,
   MOODS,
   MOOD_RULE,
-  expenseDate,
   expenseFields,
   hasMoodForContexts,
+  lineDate,
+  storedDate,
   strictFields,
   unknownFields,
+  utcOffsetMinutes,
 } from './schemas.js';
 
 const MAX_LINES = 100;
@@ -29,7 +32,7 @@ const description =
   'Do not ask how each purchase felt. ' +
   'If a wallet has balancePending true, its lines are saved and must not be saved again; the balance updates the next time the app changes that wallet.';
 
-const lineFields = { ...expenseFields, date: expenseDate };
+const lineFields = { ...expenseFields, date: lineDate };
 
 const lineSchema = strictFields(lineFields).refine(hasMoodForContexts, MOOD_RULE);
 
@@ -40,6 +43,7 @@ const { $schema: _schema, ...publishedLine } = z.toJSONSchema(z.object(lineField
 // Each line is checked in the handler, so one bad line is skipped and does not refuse the call.
 const inputSchema = z.object({
   expenses: z.array(z.unknown().meta(publishedLine)).min(1).max(MAX_LINES),
+  utcOffsetMinutes,
 });
 
 const outputSchema = z.object({
@@ -118,6 +122,7 @@ export function registerAddExpenses(server: McpServer, uid: string) {
         }
 
         const now = new Date();
+        const offset = input.utcOffsetMinutes ?? 0;
         const skipped: Array<{ index: number; reason: string }> = [];
         const valid: Array<{ index: number; walletId: string; doc: SpendDoc }> = [];
         const walletsById = new Map<string, Wallet>();
@@ -128,7 +133,12 @@ export function registerAddExpenses(server: McpServer, uid: string) {
             skipped.push({ index, reason: reasonFor(parsed.error) });
             return;
           }
-          const line = parsed.data;
+          const date = storedDate(parsed.data.date, offset, now.getTime());
+          if (!date) {
+            skipped.push({ index, reason: `date: ${DATE_WINDOW_MESSAGE}` });
+            return;
+          }
+          const line = { ...parsed.data, date };
           if (ctx.historyStart && line.date < ctx.historyStart) {
             skipped.push({ index, reason: TOO_OLD });
             return;

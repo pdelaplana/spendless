@@ -183,6 +183,21 @@ describe('add_expenses registration', () => {
     ).not.toThrow();
   });
 
+  it('publishes one top-level offset and a date description for lines', () => {
+    const published = config.inputSchema['~standard'].jsonSchema.input({
+      target: 'draft-2020-12',
+    }) as {
+      properties: {
+        utcOffsetMinutes: { description: string };
+        expenses: { items: { properties: Record<string, { description?: string }> } };
+      };
+    };
+    expect(published.properties.utcOffsetMinutes.description).toMatch(/UTC offset in minutes/);
+    const lineProperties = published.properties.expenses.items.properties;
+    expect(lineProperties.date.description).toBe("The line's date as YYYY-MM-DD.");
+    expect(lineProperties).not.toHaveProperty('utcOffsetMinutes');
+  });
+
   it('accepts no account, user, period or wallet id', () => {
     const shape = JSON.stringify(
       config.inputSchema['~standard'].jsonSchema.input({ target: 'draft-2020-12' }),
@@ -295,6 +310,50 @@ describe('add_expenses', () => {
     expect(doc.periodId).toBe('p1');
     expect((doc.date as Timestamp).toDate().toISOString()).toBe('2026-11-28T12:00:00.000Z');
     expect(result.structuredContent?.saved[0].date).toBe('2026-11-28T12:00:00.000Z');
+  });
+
+  it('stores the same instant for two lines dated the local today', async () => {
+    seed();
+    vi.setSystemTime(new Date('2026-12-10T21:00:00Z'));
+    const later = {
+      ...line({ date: '2026-12-11' }),
+      get description() {
+        vi.setSystemTime(new Date('2026-12-10T21:05:00Z'));
+        return 'Coffee';
+      },
+    };
+    const result = await run({
+      expenses: [line({ date: '2026-12-11' }), later],
+      utcOffsetMinutes: 600,
+    });
+    expect(result.structuredContent?.saved.map((e) => e.date)).toEqual([
+      '2026-12-10T21:00:00.000Z',
+      '2026-12-10T21:00:00.000Z',
+    ]);
+  });
+
+  it('keeps a line on the local tomorrow of a user west of UTC', async () => {
+    seed();
+    vi.setSystemTime(new Date('2026-12-10T23:00:00Z'));
+    const result = await run({
+      expenses: [line({ date: '2026-12-11' })],
+      utcOffsetMinutes: -300,
+    });
+    expect(result.structuredContent?.saved[0].date).toBe('2026-12-11T17:00:00.000Z');
+  });
+
+  it('skips a line outside the date window with the window message', async () => {
+    seed();
+    const result = await run({ expenses: [line({ date: '2026-12-13' }), line()] });
+    expect(result.structuredContent?.skipped).toEqual([
+      { index: 0, reason: 'date: must be within the last 5 years and at most 2 days ahead' },
+    ]);
+    expect(result.structuredContent?.saved).toHaveLength(1);
+  });
+
+  it('refuses an offset outside -720 to 840', () => {
+    seed();
+    expect(() => run({ expenses: [line()], utcOffsetMinutes: 900 })).toThrow();
   });
 
   it('saves a line dated after the period end', async () => {

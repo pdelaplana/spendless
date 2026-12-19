@@ -207,8 +207,34 @@ describe('list_expenses input', () => {
   });
 
   it('takes no account, user, period or wallet id', () => {
-    const shape = Object.keys((config.inputSchema as unknown as { shape: object }).shape);
-    expect(shape.sort()).toEqual(['category', 'cursor', 'from', 'limit', 'to', 'walletName']);
+    const published = config.inputSchema['~standard'].jsonSchema.input({
+      target: 'draft-2020-12',
+    }) as { properties: object };
+    expect(Object.keys(published.properties).sort()).toEqual([
+      'category',
+      'cursor',
+      'from',
+      'limit',
+      'to',
+      'utcOffsetMinutes',
+      'walletName',
+    ]);
+  });
+
+  it('refuses an offset outside -720 to 840 or with a fraction', () => {
+    for (const utcOffsetMinutes of [900, -721, 12.5]) {
+      expect(() => config.inputSchema.parse({ from: '2026-12-05', utcOffsetMinutes })).toThrow();
+    }
+  });
+
+  it('compares from and to after the offset shift', () => {
+    expect(() =>
+      config.inputSchema.parse({
+        from: '2026-12-05',
+        to: '2026-12-05T05:00:00Z',
+        utcOffsetMinutes: 600,
+      }),
+    ).not.toThrow();
   });
 });
 
@@ -335,6 +361,21 @@ describe('list_expenses date range', () => {
     add('next', { date: ts('2026-12-06T00:00:00Z') });
     add('early', { date: ts('2026-12-05T00:00:00Z') });
     expect(ids(await run({ from: '2026-12-05', to: '2026-12-05' }))).toEqual(['late', 'early']);
+  });
+
+  it('reads a date-only range as the local day of the offset', async () => {
+    seed();
+    add('morning', { date: ts('2026-12-10T21:00:00Z') });
+    add('next-day', { date: ts('2026-12-11T14:30:00Z') });
+    add('day-before', { date: ts('2026-12-10T13:59:59Z') });
+    vi.setSystemTime(new Date('2026-12-10T21:00:00Z'));
+    spyOnSpending();
+    const result = await run({ from: '2026-12-11', to: '2026-12-11', utcOffsetMinutes: 600 });
+    expect(ids(result)).toEqual(['morning']);
+    expect(queries[0].filters).toEqual([
+      ['date', '>=', new Date('2026-12-10T14:00:00.000Z')],
+      ['date', '<=', new Date('2026-12-11T13:59:59.999Z')],
+    ]);
   });
 
   it('accepts a date-time with offset', async () => {

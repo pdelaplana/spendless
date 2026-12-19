@@ -320,6 +320,20 @@ describe('update_expense', () => {
     expect((stored().date as Timestamp).toDate().toISOString()).toBe('2026-12-03T12:00:00.000Z');
   });
 
+  it('rewrites a sent date-only value on the local day of the offset', async () => {
+    seed();
+    vi.setSystemTime(new Date('2026-12-10T21:00:00Z'));
+    await run({ expenseId: 'e1', date: '2026-12-11', utcOffsetMinutes: 600 });
+    expect((stored().date as Timestamp).toDate()).toEqual(new Date('2026-12-10T21:00:00Z'));
+  });
+
+  it('keeps the stored date when only an offset comes with another field', async () => {
+    seed();
+    const before = (stored().date as Timestamp).toDate();
+    await run({ expenseId: 'e1', mood: 'sad', utcOffsetMinutes: 600 });
+    expect((stored().date as Timestamp).toDate()).toEqual(before);
+  });
+
   it('refuses periodId, createdAt, accountId and recurring and writes nothing', () => {
     seed();
     const before = structuredClone(stored());

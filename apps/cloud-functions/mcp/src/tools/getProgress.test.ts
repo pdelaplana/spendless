@@ -381,14 +381,16 @@ describe('get_progress free plan', () => {
     }
   });
 
-  it('counts a date-only expense of today as spent before 12:00 UTC', async () => {
+  it('counts a date-only expense of the local today as spent', async () => {
     account(false);
     period('p1', daysAgo(10));
+    vi.setSystemTime(new Date('2026-12-10T21:00:00Z'));
     const { date } = expenseInput.parse({
       amount: 12,
       description: 'Lunch',
       category: 'want',
-      date: '2026-12-10',
+      date: '2026-12-11',
+      utcOffsetMinutes: 600,
     });
     spend('today', 12, (date as Date).toISOString());
     expect(await run()).toMatchObject({ spent: 12, scheduled: 0 });

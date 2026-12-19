@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { CATEGORIES, CATEGORY_LABELS, MOODS, expenseInput } from './schemas.js';
+import { CATEGORIES, CATEGORY_LABELS, MOODS, expenseInput, expenseUpdateInput } from './schemas.js';
 
 const base = { amount: 10, description: 'Lunch', category: 'need' };
 const parse = (extra: Record<string, unknown> = {}) =>
@@ -49,7 +49,7 @@ describe('expenseInput', () => {
     });
   });
 
-  it('turns a date-only value into 12:00:00 UTC of that day', () => {
+  it('turns a past date-only value into 12:00:00 UTC of that day without an offset', () => {
     expect(expenseInput.parse({ ...base, date: '2026-12-03' }).date).toEqual(
       new Date('2026-12-03T12:00:00Z'),
     );
@@ -168,38 +168,104 @@ describe('expenseInput', () => {
 });
 
 describe('stored instant of a date-only value', () => {
-  const storedAt = (now: string, date: string) => {
+  const storedAt = (now: string, date: string, utcOffsetMinutes?: number) => {
     vi.setSystemTime(new Date(now));
-    return expenseInput.parse({ ...base, date }).date;
+    return expenseInput.parse({ ...base, date, utcOffsetMinutes }).date;
   };
 
-  it('stores now for today when 12:00 UTC is still ahead', () => {
+  it('stores now for the local today of a user east of UTC', () => {
+    expect(storedAt('2026-12-10T21:00:00Z', '2026-12-11', 600)).toEqual(
+      new Date('2026-12-10T21:00:00Z'),
+    );
+  });
+
+  it('stores local noon for the local tomorrow of a user east of UTC', () => {
+    expect(storedAt('2026-12-10T21:00:00Z', '2026-12-12', 600)).toEqual(
+      new Date('2026-12-12T02:00:00Z'),
+    );
+  });
+
+  it('keeps the local tomorrow of a user west of UTC scheduled', () => {
+    expect(storedAt('2026-12-10T23:00:00Z', '2026-12-11', -300)).toEqual(
+      new Date('2026-12-11T17:00:00Z'),
+    );
+  });
+
+  it('stores local noon for the local today of a user west of UTC once it has passed', () => {
+    expect(storedAt('2026-12-10T23:00:00Z', '2026-12-10', -300)).toEqual(
+      new Date('2026-12-10T17:00:00Z'),
+    );
+  });
+
+  it('stores now for today without an offset when 12:00 UTC is still ahead', () => {
     expect(storedAt('2026-12-10T08:00:00Z', '2026-12-10')).toEqual(
       new Date('2026-12-10T08:00:00Z'),
     );
   });
 
-  it('stores 12:00 UTC for today when it has passed', () => {
+  it('stores 12:00 UTC for today without an offset when it has passed', () => {
     expect(storedAt('2026-12-10T15:00:00Z', '2026-12-10')).toEqual(
       new Date('2026-12-10T12:00:00Z'),
     );
   });
 
-  it('stores now for the next UTC day when it is already today east of UTC', () => {
-    expect(storedAt('2026-12-10T23:00:00Z', '2026-12-11')).toEqual(
-      new Date('2026-12-10T23:00:00Z'),
+  it('puts the edge offsets on the right local day', () => {
+    expect(storedAt('2026-12-10T10:00:00Z', '2026-12-11', 840)).toEqual(
+      new Date('2026-12-10T10:00:00Z'),
+    );
+    expect(storedAt('2026-12-10T10:00:00Z', '2026-12-10', 840)).toEqual(
+      new Date('2026-12-09T22:00:00Z'),
+    );
+    expect(storedAt('2026-12-09T13:00:00Z', '2026-12-09', -720)).toEqual(
+      new Date('2026-12-09T13:00:00Z'),
+    );
+    expect(storedAt('2026-12-10T11:59:00Z', '2026-12-09', -720)).toEqual(
+      new Date('2026-12-10T00:00:00Z'),
+    );
+    expect(storedAt('2026-12-10T11:59:00Z', '2026-12-10', -720)).toEqual(
+      new Date('2026-12-11T00:00:00Z'),
     );
   });
 
-  it('keeps 12:00 UTC for a date-only value 2 days ahead', () => {
-    expect(storedAt('2026-12-10T23:00:00Z', '2026-12-12')).toEqual(
-      new Date('2026-12-12T12:00:00Z'),
-    );
+  it('checks the date window on the shifted instant', () => {
+    expect(parse({ date: '2026-12-12', utcOffsetMinutes: 840 }).success).toBe(true);
+    const refused = parse({ date: '2026-12-12', utcOffsetMinutes: -720 });
+    expect(refused.error?.issues[0]).toMatchObject({
+      path: ['date'],
+      message: 'must be within the last 5 years and at most 2 days ahead',
+    });
   });
 
-  it('keeps a full date-time 3 hours ahead as given', () => {
-    expect(storedAt('2026-12-10T08:00:00Z', '2026-12-10T11:00:00Z')).toEqual(
+  it.each([900, -721, 12.5])('refuses the offset %j', (utcOffsetMinutes) => {
+    expect(parse({ date: '2026-12-10', utcOffsetMinutes }).success).toBe(false);
+  });
+
+  it('keeps a full date-time as given whatever the offset', () => {
+    expect(storedAt('2026-12-10T08:00:00Z', '2026-12-10T11:00:00Z', 600)).toEqual(
       new Date('2026-12-10T11:00:00Z'),
+    );
+  });
+
+  it('drops the offset from the parsed input', () => {
+    expect(expenseInput.parse({ ...base, utcOffsetMinutes: 600 })).not.toHaveProperty(
+      'utcOffsetMinutes',
+    );
+  });
+});
+
+describe('expenseUpdateInput', () => {
+  it('refuses an offset without a field to change', () => {
+    const refused = expenseUpdateInput.safeParse({ expenseId: 'e1', utcOffsetMinutes: 600 });
+    expect(refused.error?.issues[0].message).toBe('Nothing to update.');
+  });
+
+  it('stores a sent date-only value on the local day and leaves a missing date out', () => {
+    vi.setSystemTime(new Date('2026-12-10T21:00:00Z'));
+    expect(
+      expenseUpdateInput.parse({ expenseId: 'e1', date: '2026-12-11', utcOffsetMinutes: 600 }),
+    ).toEqual({ expenseId: 'e1', date: new Date('2026-12-10T21:00:00Z') });
+    expect(expenseUpdateInput.parse({ expenseId: 'e1', amount: 5, utcOffsetMinutes: 600 })).toEqual(
+      { expenseId: 'e1', amount: 5 },
     );
   });
 });

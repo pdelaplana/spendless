@@ -107,12 +107,17 @@ const isRealDay = (year: string, month: string, day: string) => {
   );
 };
 
-export const parseExpenseDate = (value: string): Date | null => {
+const MINUTE_MS = 60 * 1000;
+const HOUR_MS = 60 * MINUTE_MS;
+const DAY_MS = 24 * HOUR_MS;
+
+export const parseExpenseDate = (value: string, offsetMinutes = 0): Date | null => {
   const dateOnly = DATE_ONLY.exec(value);
   if (dateOnly) {
     const [, year, month, day] = dateOnly;
     if (!isRealDay(year, month, day)) return null;
-    return new Date(Date.UTC(Number(year), Number(month) - 1, Number(day), 12));
+    const localNoon = Date.UTC(Number(year), Number(month) - 1, Number(day), 12);
+    return new Date(localNoon - offsetMinutes * MINUTE_MS);
   }
   const dateTime = DATE_TIME.exec(value);
   if (!dateTime) return null;
@@ -122,49 +127,69 @@ export const parseExpenseDate = (value: string): Date | null => {
   return Number.isNaN(parsed.getTime()) ? null : parsed;
 };
 
-const MAX_AMOUNT = 1_000_000_000;
-const HOUR_MS = 60 * 60 * 1000;
-const DAY_MS = 24 * HOUR_MS;
-const LOCAL_TODAY_AHEAD_MS = 14 * HOUR_MS;
+export const isDateOnly = (value: string) => DATE_ONLY.test(value);
 
-const withinWindow = (date: Date) => {
-  const now = Date.now();
+export const DATE_FORMAT_MESSAGE =
+  'Use YYYY-MM-DD or an ISO 8601 date-time with an offset, for example 2026-12-03';
+export const DATE_WINDOW_MESSAGE = 'must be within the last 5 years and at most 2 days ahead';
+
+const MAX_AMOUNT = 1_000_000_000;
+
+export const utcOffsetMinutes = z
+  .number()
+  .int()
+  .min(-720)
+  .max(840)
+  .optional()
+  .describe(
+    "The user's current UTC offset in minutes, for example 600 for UTC+10 or -300 for UTC-5. Send it with every date.",
+  );
+
+const localDate = (instant: number, offsetMinutes: number) =>
+  new Date(instant + offsetMinutes * MINUTE_MS).toISOString().slice(0, 10);
+
+const withinWindow = (date: Date, now: number) => {
   const oldest = new Date(now);
   oldest.setUTCFullYear(oldest.getUTCFullYear() - 5);
   return date.getTime() <= now + 2 * DAY_MS && date.getTime() >= oldest.getTime();
 };
 
-// 12:00 UTC of the user's local today can still be ahead of now; storing it would count as scheduled.
-const storedInstant = (value: string, parsed: Date) => {
-  const now = Date.now();
-  const ahead = parsed.getTime() - now;
-  if (DATE_ONLY.test(value) && ahead > 0 && ahead <= LOCAL_TODAY_AHEAD_MS) return new Date(now);
-  return parsed;
+// A date-only value is local noon, except that today never goes past now, so it does not count as scheduled.
+export const storedDate = (value: string, offsetMinutes: number, now: number): Date | null => {
+  const parsed = parseExpenseDate(value, offsetMinutes);
+  if (!parsed) return null;
+  const isLocalToday = isDateOnly(value) && value === localDate(now, offsetMinutes);
+  const stored = isLocalToday ? new Date(Math.min(parsed.getTime(), now)) : parsed;
+  return withinWindow(stored, now) ? stored : null;
 };
 
-export const expenseDate = z
-  .string()
-  .describe(
-    'Local date of the purchase as YYYY-MM-DD, or a full ISO 8601 date-time with offset. Must be within the last 5 years and at most 2 days ahead. Omit for now.',
-  )
-  .transform((value, ctx) => {
-    const parsed = parseExpenseDate(value);
-    if (!parsed) {
-      ctx.addIssue({
-        code: 'custom',
-        message: 'Use YYYY-MM-DD or an ISO 8601 date-time with an offset, for example 2026-12-03',
-      });
-      return z.NEVER;
-    }
-    if (!withinWindow(parsed)) {
-      ctx.addIssue({
-        code: 'custom',
-        message: 'must be within the last 5 years and at most 2 days ahead',
-      });
-      return z.NEVER;
-    }
-    return storedInstant(value, parsed);
-  });
+const dateText = (description: string) =>
+  z
+    .string()
+    .refine((value) => parseExpenseDate(value) !== null, DATE_FORMAT_MESSAGE)
+    .describe(description);
+
+export const expenseDate = dateText(
+  'Local date of the purchase as YYYY-MM-DD, or a full ISO 8601 date-time with offset. Must be within the last 5 years and at most 2 days ahead. Omit for now.',
+);
+
+export const lineDate = dateText("The line's date as YYYY-MM-DD.");
+
+type WithStoredDate<T> = Omit<T, 'date' | 'utcOffsetMinutes'> & { date?: Date };
+
+const withStoredDate = <T extends { date?: string; utcOffsetMinutes?: number }>(
+  input: T,
+  ctx: z.RefinementCtx,
+): WithStoredDate<T> => {
+  const { date, utcOffsetMinutes: offset = 0, ...rest } = input;
+  if (date === undefined) return rest;
+  const stored = storedDate(date, offset, Date.now());
+  if (!stored) {
+    ctx.addIssue({ code: 'custom', path: ['date'], message: DATE_WINDOW_MESSAGE });
+    return z.NEVER;
+  }
+  return { ...rest, date: stored };
+};
 
 export const expenseFields = {
   amount: z
@@ -207,7 +232,9 @@ export const hasMoodForContexts = (input: { mood?: Mood; moodContexts?: string[]
 
 export const MOOD_RULE = { path: ['moodContexts'], message: 'needs mood' };
 
-export const expenseInput = strictFields(expenseFields).refine(hasMoodForContexts, MOOD_RULE);
+export const expenseInput = strictFields({ ...expenseFields, utcOffsetMinutes })
+  .refine(hasMoodForContexts, MOOD_RULE)
+  .transform(withStoredDate);
 
 export type ExpenseInput = z.output<typeof expenseInput>;
 
@@ -219,8 +246,12 @@ export const expenseUpdateInput = strictFields({
     .refine((id) => !id.includes('/') && id !== '.' && id !== '..', 'invalid expense id')
     .describe('The id returned by add_expense or list_expenses.'),
   ...z.object(expenseFields).partial().shape,
-}).refine((input) => Object.keys(input).some((key) => key !== 'expenseId'), {
-  message: 'Nothing to update.',
-});
+  utcOffsetMinutes,
+})
+  .refine(
+    (input) => Object.keys(input).some((key) => key !== 'expenseId' && key !== 'utcOffsetMinutes'),
+    { message: 'Nothing to update.' },
+  )
+  .transform(withStoredDate);
 
 export type ExpenseUpdateInput = z.output<typeof expenseUpdateInput>;

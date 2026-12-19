@@ -319,6 +319,21 @@ describe('add_expense', () => {
     expect((spending()[0][1].date as Timestamp).toDate()).toEqual(NOW);
   });
 
+  it('saves the local today of the offset as now', async () => {
+    seed();
+    vi.setSystemTime(new Date('2026-12-10T21:00:00Z'));
+    await run({ ...valid, date: '2026-12-11', utcOffsetMinutes: 600 });
+    expect((spending()[0][1].date as Timestamp).toDate()).toEqual(new Date('2026-12-10T21:00:00Z'));
+  });
+
+  it('publishes utcOffsetMinutes and keeps the date description', () => {
+    const published = config.inputSchema['~standard'].jsonSchema.input({
+      target: 'draft-2020-12',
+    }) as { properties: Record<string, { description?: string }> };
+    expect(published.properties.utcOffsetMinutes.description).toMatch(/UTC offset in minutes/);
+    expect(published.properties.date.description).toMatch(/Omit for now\.$/);
+  });
+
   it('saves the accountId of the token uid', async () => {
     db.table('accounts').set('u9', { onboardingCompleted: true });
     db.table('accounts/u9/periods').set('p9', {

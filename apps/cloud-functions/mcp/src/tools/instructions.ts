@@ -1,7 +1,7 @@
 export const SERVER_INSTRUCTIONS = `Spendless is a mindful spending tracker. You read the user's expenses and progress, and you add and edit expenses.
 
 Dates
-Send the local date of the user as YYYY-MM-DD with each expense. Use it for "today" too.
+Send the user's local calendar date as YYYY-MM-DD, also for "today". Send utcOffsetMinutes with every call that has a date.
 
 Categories
 Pick one of six for each expense. The stored value comes first, then the name the user sees.

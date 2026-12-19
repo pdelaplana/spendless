@@ -7,7 +7,13 @@ import { db } from '../firebase.js';
 import { expenseOutput } from './addExpense.js';
 import { ToolMessage } from './errors.js';
 import { guarded } from './guard.js';
-import { CATEGORIES, parseExpenseDate } from './schemas.js';
+import {
+  CATEGORIES,
+  DATE_FORMAT_MESSAGE,
+  isDateOnly,
+  parseExpenseDate,
+  utcOffsetMinutes,
+} from './schemas.js';
 
 const description =
   'Lists expenses, newest first. With no dates it lists the current period; use from and to to read other dates, for example to compare a bank statement with the app. ' +
@@ -19,41 +25,41 @@ const BAD_CURSOR = 'Invalid cursor. Start again without a cursor.';
 const WALLET_IDS_PER_QUERY = 30;
 const MAX_WALLET_IDS = 90;
 const MAX_WALLET_PERIODS = 60;
-const DATE_ONLY = /^\d{4}-\d{2}-\d{2}$/;
+const HALF_DAY_MS = 12 * 60 * 60 * 1000;
 
-const rangeDate = (edge: 'start' | 'end') =>
+const rangeDate = (description: string) =>
   z
     .string()
-    .describe(
-      edge === 'start'
-        ? 'First day or moment to include, as YYYY-MM-DD (from 00:00 UTC) or an ISO 8601 date-time with offset.'
-        : 'Last day or moment to include, as YYYY-MM-DD (until 23:59:59.999 UTC) or an ISO 8601 date-time with offset.',
-    )
-    .transform((value, ctx) => {
-      const parsed = parseExpenseDate(value);
-      if (!parsed) {
-        ctx.addIssue({
-          code: 'custom',
-          message: 'Use YYYY-MM-DD or an ISO 8601 date-time with an offset, for example 2026-12-03',
-        });
-        return z.NEVER;
-      }
-      if (DATE_ONLY.test(value)) {
-        if (edge === 'start') parsed.setUTCHours(0, 0, 0, 0);
-        else parsed.setUTCHours(23, 59, 59, 999);
-      }
-      return parsed;
-    });
+    .refine((value) => parseExpenseDate(value) !== null, DATE_FORMAT_MESSAGE)
+    .describe(description);
+
+const rangeEdge = (value: string | undefined, edge: 'start' | 'end', offsetMinutes: number) => {
+  if (value === undefined) return undefined;
+  const parsed = parseExpenseDate(value, offsetMinutes) as Date;
+  if (!isDateOnly(value)) return parsed;
+  const shift = edge === 'start' ? -HALF_DAY_MS : HALF_DAY_MS - 1;
+  return new Date(parsed.getTime() + shift);
+};
 
 const inputSchema = z
   .object({
-    from: rangeDate('start').optional(),
-    to: rangeDate('end').optional(),
+    from: rangeDate(
+      'First day or moment to include, as YYYY-MM-DD (from the start of that day for the user) or an ISO 8601 date-time with offset.',
+    ).optional(),
+    to: rangeDate(
+      'Last day or moment to include, as YYYY-MM-DD (until the end of that day for the user) or an ISO 8601 date-time with offset.',
+    ).optional(),
     category: z.enum(CATEGORIES).optional(),
     walletName: z.string().optional().describe('Only expenses of the wallet with this name.'),
     limit: z.number().int().min(1).max(100).default(20),
     cursor: z.string().max(300).optional().describe('The nextCursor of the previous page.'),
+    utcOffsetMinutes,
   })
+  .transform(({ utcOffsetMinutes: offset = 0, ...input }) => ({
+    ...input,
+    from: rangeEdge(input.from, 'start', offset),
+    to: rangeEdge(input.to, 'end', offset),
+  }))
   .refine((input) => !input.from || !input.to || input.from <= input.to, {
     path: ['from'],
     message: 'from must not be after to',
