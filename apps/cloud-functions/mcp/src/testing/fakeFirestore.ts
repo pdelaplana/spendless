@@ -143,6 +143,8 @@ const compare = (a: unknown, b: unknown) => {
   return left < right ? -1 : 1;
 };
 
+type AggregateSpecField = { aggregateType: string; _field?: unknown };
+
 type Op = '==' | '>=' | '<=' | '>' | '<' | 'in';
 type OrderField = string | FieldPath;
 
@@ -198,6 +200,27 @@ class CollectionRef {
       if (result !== 0) return result * (direction === 'desc' ? -1 : 1);
     }
     return 0;
+  }
+
+  aggregate(spec: Record<string, AggregateSpecField>) {
+    return {
+      get: async () => {
+        const { docs } = await this.get();
+        const data = Object.fromEntries(
+          Object.entries(spec).map(([alias, field]) => {
+            if (field.aggregateType !== 'sum') {
+              throw new Error(`Unsupported aggregate: ${field.aggregateType}`);
+            }
+            const total = docs.reduce((sum, doc) => {
+              const value = (doc.data() as Data)[field._field as string];
+              return typeof value === 'number' ? sum + value : sum;
+            }, 0);
+            return [alias, total];
+          }),
+        );
+        return { data: () => data };
+      },
+    };
   }
 
   async get() {

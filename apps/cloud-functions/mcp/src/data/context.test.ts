@@ -80,6 +80,14 @@ describe('loadContext', () => {
     expect(ctx.period?.targetSpend).toBe(1000);
   });
 
+  it('gives a null targetSpend when it is missing or not a number', async () => {
+    account();
+    period('p1', '2026-05-01T00:00:00Z', { targetSpend: undefined });
+    expect((await loadContext('u1')).period?.targetSpend).toBeNull();
+    period('p1', '2026-05-01T00:00:00Z', { targetSpend: '1000' });
+    expect((await loadContext('u1')).period?.targetSpend).toBeNull();
+  });
+
   it('gives a null period and no wallets when no period is open', async () => {
     account();
     period('closed', '2026-06-01T00:00:00Z', { closedAt: ts('2026-06-02T00:00:00Z') });

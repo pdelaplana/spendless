@@ -1,4 +1,4 @@
-import { FieldPath, Timestamp } from 'firebase-admin/firestore';
+import { AggregateField, FieldPath, Timestamp } from 'firebase-admin/firestore';
 import { describe, expect, it } from 'vitest';
 import { FakeFirestore } from './fakeFirestore.js';
 
@@ -74,5 +74,39 @@ describe('FakeFirestore update', () => {
   it('fails with the gRPC not-found code for a missing document', async () => {
     const db = new FakeFirestore();
     await expect(db.collection('s').doc('x').update({ a: 1 })).rejects.toMatchObject({ code: 5 });
+  });
+});
+
+describe('FakeFirestore aggregate', () => {
+  const seedAmounts = (db: FakeFirestore) => {
+    db.table('s').set('a', { periodId: 'p1', amount: 10.5 });
+    db.table('s').set('b', { periodId: 'p1', amount: 4 });
+    db.table('s').set('c', { periodId: 'p2', amount: 7 });
+    db.table('s').set('d', { periodId: 'p1' });
+  };
+
+  it('sums a numeric field over the filtered documents', async () => {
+    const db = new FakeFirestore();
+    seedAmounts(db);
+    const sum = AggregateField.sum('amount');
+    const p1 = await db
+      .collection('s')
+      .where('periodId', '==', 'p1')
+      .aggregate({ total: sum })
+      .get();
+    expect(p1.data()).toEqual({ total: 14.5 });
+    const none = await db
+      .collection('s')
+      .where('periodId', '==', 'p9')
+      .aggregate({ total: sum })
+      .get();
+    expect(none.data()).toEqual({ total: 0 });
+  });
+
+  it('refuses aggregates other than sum', async () => {
+    const db = new FakeFirestore();
+    await expect(db.collection('s').aggregate({ n: AggregateField.count() }).get()).rejects.toThrow(
+      'Unsupported aggregate',
+    );
   });
 });

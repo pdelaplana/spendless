@@ -5,7 +5,7 @@ export type Period = {
   id: string;
   name: string;
   goals: string;
-  targetSpend: number;
+  targetSpend: number | null;
   targetSavings: number;
   startAt: Date;
   endAt: Date;
@@ -34,11 +34,14 @@ const HISTORY_MS = 30 * 24 * 60 * 60 * 1000;
 
 const toDate = (value: unknown) => (value as { toDate: () => Date }).toDate();
 
-const toPeriod = (id: string, data: Data): Period => ({
+export const toPeriod = (id: string, data: Data): Period => ({
   id,
   name: String(data.name ?? ''),
   goals: String(data.goals ?? ''),
-  targetSpend: Number(data.targetSpend ?? 0),
+  targetSpend:
+    typeof data.targetSpend === 'number' && Number.isFinite(data.targetSpend)
+      ? data.targetSpend
+      : null,
   targetSavings: Number(data.targetSavings ?? 0),
   startAt: toDate(data.startAt),
   endAt: toDate(data.endAt),

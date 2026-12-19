@@ -2,6 +2,7 @@ import { McpServer, type McpServerFactory } from '@modelcontextprotocol/server';
 import { getAuth } from 'firebase-admin/auth';
 import { registerAddExpense } from './addExpense.js';
 import { registerAddExpenses } from './addExpenses.js';
+import { registerGetProgress } from './getProgress.js';
 import { registerListExpenses } from './listExpenses.js';
 import { registerListTags } from './listTags.js';
 import { registerUpdateExpense } from './updateExpense.js';
@@ -33,5 +34,6 @@ export const buildServer: McpServerFactory = (ctx) => {
   registerUpdateExpense(server, uid);
   registerListExpenses(server, uid);
   registerListTags(server, uid);
+  registerGetProgress(server, uid);
   return server;
 };
