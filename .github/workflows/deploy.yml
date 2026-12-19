@@ -105,7 +105,7 @@ jobs:
           VITE_STRIPE_PUBLISHABLE_KEY: ${{ secrets.STRIPE_PUBLISHABLE_KEY }}
           VITE_STRIPE_PRICE_ID_MONTHLY: ${{ secrets.STRIPE_PRICE_ID_MONTHLY }}
           VITE_STRIPE_PRICE_ID_ANNUAL: ${{ secrets.STRIPE_PRICE_ID_ANNUAL }}
-          VITE_MCP_URL: ${{ vars.MCP_PUBLIC_URL }}/mcp
+          VITE_MCP_URL: ${{ vars.MCP_PUBLIC_URL && format('{0}/mcp', vars.MCP_PUBLIC_URL) || '' }}
         run: npm run build
 
       - name: Upload PWA Build Artifacts
