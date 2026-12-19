@@ -46,25 +46,29 @@ function redirectWithError(
   redirectUri: string,
   error: string,
   description: string,
-  state: string | undefined,
 ) {
   const url = new URL(redirectUri);
   url.searchParams.set('error', error);
   url.searchParams.set('error_description', description);
   url.searchParams.set('iss', publicUrl());
-  if (state !== undefined) {
-    url.searchParams.set('state', state);
-  }
   res.redirect(302, url.href);
 }
 
-async function findClient(clientId: string | undefined): Promise<OAuthClient | null> {
-  if (!clientId) {
-    return null;
+class MetadataFetchLimited extends Error {}
+
+async function limitMetadataFetch(): Promise<void> {
+  if (await globallyLimited('cimd', 300)) {
+    throw new MetadataFetchLimited();
   }
+}
+
+async function findClient(clientId: string): Promise<OAuthClient | null> {
   try {
-    return await resolveClient(clientId);
-  } catch {
+    return await resolveClient(clientId, limitMetadataFetch);
+  } catch (err) {
+    if (err instanceof MetadataFetchLimited) {
+      throw err;
+    }
     return null;
   }
 }
@@ -128,38 +132,44 @@ export function oauthRouter(): express.Router {
     }
     const query = req.query;
     const redirectUri = text(query.redirect_uri);
-    const client = redirectUri ? await findClient(text(query.client_id)) : null;
-    if (!client || !redirectUri || !client.redirectUris.includes(redirectUri)) {
+    const clientId = text(query.client_id);
+    const codeChallenge = text(query.code_challenge);
+    // Checks that need no client run first, so an invalid request never fetches client metadata.
+    if (
+      !redirectUri ||
+      !URL.canParse(redirectUri) ||
+      !clientId ||
+      query.response_type !== 'code' ||
+      !codeChallenge ||
+      query.code_challenge_method !== 'S256' ||
+      !CODE_CHALLENGE.test(codeChallenge) ||
+      query.resource !== resourceUrl().href ||
+      (query.scope !== undefined && query.scope !== SCOPE)
+    ) {
+      res.status(400).type('html').send(INVALID_REQUEST_PAGE);
+      return;
+    }
+    let client: OAuthClient | null;
+    try {
+      client = await findClient(clientId);
+    } catch (err) {
+      if (err instanceof MetadataFetchLimited) {
+        res.status(429).type('html').send(TOO_MANY_PAGE);
+        return;
+      }
+      throw err;
+    }
+    if (!client || !client.redirectUris.includes(redirectUri)) {
       res.status(400).type('html').send(INVALID_REQUEST_PAGE);
       return;
     }
     const state = text(query.state);
-    const stateValid =
-      query.state === undefined ||
-      query.state === '' ||
-      (state !== undefined && state.length <= MAX_STATE_LENGTH);
-    const fail = (error: string, description: string) =>
-      redirectWithError(res, redirectUri, error, description, stateValid ? state : undefined);
-
-    const codeChallenge = text(query.code_challenge);
-    if (!stateValid) {
-      return fail('invalid_request', 'state is too long');
-    }
-    if (query.response_type !== 'code') {
-      return fail('unsupported_response_type', 'response_type must be code');
-    }
     if (
-      !codeChallenge ||
-      query.code_challenge_method !== 'S256' ||
-      !CODE_CHALLENGE.test(codeChallenge)
+      query.state !== undefined &&
+      query.state !== '' &&
+      (!state || state.length > MAX_STATE_LENGTH)
     ) {
-      return fail('invalid_request', 'A valid S256 code_challenge is required');
-    }
-    if (query.resource !== resourceUrl().href) {
-      return fail('invalid_target', 'resource must be the Spendless MCP resource');
-    }
-    if (query.scope !== undefined && query.scope !== SCOPE) {
-      return fail('invalid_scope', `Only the ${SCOPE} scope is supported`);
+      return redirectWithError(res, redirectUri, 'invalid_request', 'state is too long');
     }
     if (await globallyLimited('authorize', 1000)) {
       res.status(429).type('html').send(TOO_MANY_PAGE);

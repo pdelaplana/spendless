@@ -84,7 +84,10 @@ async function readLimitedBody(response: {
   return Buffer.concat(chunks).toString('utf8');
 }
 
-export async function fetchClientMetadata(url: string): Promise<OAuthClient> {
+export async function fetchClientMetadata(
+  url: string,
+  beforeFetch: () => Promise<void> = async () => {},
+): Promise<OAuthClient> {
   let parsedUrl: URL;
   try {
     parsedUrl = new URL(url);
@@ -99,6 +102,7 @@ export async function fetchClientMetadata(url: string): Promise<OAuthClient> {
     throw new Error('Client metadata host is a blocked address');
   }
 
+  await beforeFetch();
   const response = await fetch(url, {
     redirect: 'error',
     signal: AbortSignal.timeout(TIMEOUT_MS),

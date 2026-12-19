@@ -123,8 +123,9 @@ describe('resolveClient', () => {
     };
     fetchMetadataMock.mockResolvedValue(client);
 
-    await expect(resolveClient(client.clientId)).resolves.toEqual(client);
-    expect(fetchMetadataMock).toHaveBeenCalledWith(client.clientId);
+    const beforeFetch = vi.fn();
+    await expect(resolveClient(client.clientId, beforeFetch)).resolves.toEqual(client);
+    expect(fetchMetadataMock).toHaveBeenCalledWith(client.clientId, beforeFetch);
     expect(collectionMock).not.toHaveBeenCalled();
   });
 

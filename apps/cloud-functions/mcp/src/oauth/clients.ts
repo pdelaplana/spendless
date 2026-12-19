@@ -46,9 +46,12 @@ export async function registerClient(body: unknown): Promise<OAuthClient> {
   return client;
 }
 
-export async function resolveClient(clientId: string): Promise<OAuthClient | null> {
+export async function resolveClient(
+  clientId: string,
+  beforeFetch?: () => Promise<void>,
+): Promise<OAuthClient | null> {
   if (URL.canParse(clientId)) {
-    return fetchClientMetadata(clientId);
+    return fetchClientMetadata(clientId, beforeFetch);
   }
   if (!STORED_CLIENT_ID.test(clientId)) {
     return null;

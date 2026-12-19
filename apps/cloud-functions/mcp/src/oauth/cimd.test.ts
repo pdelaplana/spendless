@@ -75,6 +75,29 @@ describe('fetchClientMetadata', () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
+  it('runs beforeFetch right before the fetch', async () => {
+    const beforeFetch = vi.fn(async () => {
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+    await fetchClientMetadata(URL_ID, beforeFetch);
+    expect(beforeFetch).toHaveBeenCalledTimes(1);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('fetches nothing when beforeFetch refuses', async () => {
+    const beforeFetch = vi.fn().mockRejectedValue(new Error('limited'));
+    await expect(fetchClientMetadata(URL_ID, beforeFetch)).rejects.toThrow('limited');
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('does not call beforeFetch for a URL it refuses without fetching', async () => {
+    const beforeFetch = vi.fn();
+    await expect(
+      fetchClientMetadata('http://client.example.com/meta.json', beforeFetch),
+    ).rejects.toThrow();
+    expect(beforeFetch).not.toHaveBeenCalled();
+  });
+
   it('refuses a URL that is not valid', async () => {
     await expect(fetchClientMetadata('not a url')).rejects.toThrow();
   });

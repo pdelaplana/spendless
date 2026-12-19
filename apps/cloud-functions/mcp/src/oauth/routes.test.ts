@@ -36,12 +36,17 @@ vi.mock('./clients.js', async (importOriginal) => {
   };
 });
 
+vi.mock('./cimd.js', () => ({ fetchClientMetadata: vi.fn() }));
+
 process.env.MCP_PUBLIC_URL = 'https://mcp.example.com';
 process.env.APP_URL = 'https://app.example.com';
 
+import { fetchClientMetadata } from './cimd.js';
 import { registerClient, resolveClient } from './clients.js';
 import { oauthRouter } from './routes.js';
 import { createAuthCode, exchangeAuthCode, lookupAccessToken } from './store.js';
+
+const actualClients = await vi.importActual<typeof import('./clients.js')>('./clients.js');
 
 const redirectUri = 'https://client.example.com/cb';
 const client = { clientId: 'client-1', clientName: 'Example', redirectUris: [redirectUri] };
@@ -276,20 +281,22 @@ describe('GET /oauth/authorize', () => {
   };
 
   it.each([
-    ['missing code_challenge', { code_challenge: undefined }, 'invalid_request'],
-    ['malformed code_challenge', { code_challenge: 'short' }, 'invalid_request'],
-    ['plain method', { code_challenge_method: 'plain' }, 'invalid_request'],
-    ['missing method', { code_challenge_method: undefined }, 'invalid_request'],
-    ['wrong resource', { resource: 'https://mcp.example.com/other' }, 'invalid_target'],
-    ['missing resource', { resource: undefined }, 'invalid_target'],
-    ['wrong response_type', { response_type: 'token' }, 'unsupported_response_type'],
-    ['missing response_type', { response_type: undefined }, 'unsupported_response_type'],
-    ['wrong scope', { scope: 'spendless admin' }, 'invalid_scope'],
-  ])('redirects with an error for %s', async (_name, override, error) => {
-    const params = errorRedirect(await authorize({ ...validQuery, ...override }));
-    expect(params.get('error')).toBe(error);
-    expect(params.get('error_description')).toBeTruthy();
-    expect(params.get('state')).toBe('abc');
+    ['missing code_challenge', { code_challenge: undefined }],
+    ['malformed code_challenge', { code_challenge: 'short' }],
+    ['plain method', { code_challenge_method: 'plain' }],
+    ['missing method', { code_challenge_method: undefined }],
+    ['wrong resource', { resource: 'https://mcp.example.com/other' }],
+    ['missing resource', { resource: undefined }],
+    ['wrong response_type', { response_type: 'token' }],
+    ['missing response_type', { response_type: undefined }],
+    ['wrong scope', { scope: 'spendless admin' }],
+    ['a redirect_uri that is not an address', { redirect_uri: 'not an address' }],
+  ])('shows the 400 page without resolving the client for %s', async (_name, override) => {
+    const res = await authorize({ ...validQuery, ...override });
+    expect(res.status).toBe(400);
+    expect(res.type).toBe('text/html');
+    expect(res.headers.location).toBeUndefined();
+    expect(resolveClient).not.toHaveBeenCalled();
   });
 
   it('rejects an overlong state without echoing it', async () => {
@@ -299,12 +306,10 @@ describe('GET /oauth/authorize', () => {
   });
 
   it('treats an empty state as no state', async () => {
-    const params = errorRedirect(
-      await authorize({ ...validQuery, state: '', code_challenge: undefined }),
-    );
-    expect(params.get('error')).toBe('invalid_request');
-    expect(params.get('error_description')).not.toContain('state');
-    expect(params.has('state')).toBe(false);
+    const res = await authorize({ ...validQuery, state: '' });
+    expect(res.headers.location).toContain('https://app.example.com/connect/authorize?request=');
+    const [stored] = [...db.table('mcpAuthRequests').values()];
+    expect(stored).not.toHaveProperty('state');
   });
 
   it('keeps an existing query string on the redirect address in error redirects', async () => {
@@ -313,7 +318,7 @@ describe('GET /oauth/authorize', () => {
     const res = await authorize({
       ...validQuery,
       redirect_uri: withQuery,
-      code_challenge: undefined,
+      state: 's'.repeat(513),
     });
     expect(res.status).toBe(302);
     const location = new URL(res.headers.location);
@@ -327,18 +332,9 @@ describe('GET /oauth/authorize', () => {
     expect(resolveClient).not.toHaveBeenCalled();
   });
 
-  it('omits state from error redirects when none was given', async () => {
-    const params = errorRedirect(
-      await authorize({ ...validQuery, state: undefined, code_challenge: undefined }),
-    );
-    expect(params.has('state')).toBe(false);
-  });
-
-  it('adds iss to every error redirect', async () => {
-    const params = errorRedirect(await authorize({ ...validQuery, response_type: 'token' }));
+  it('adds iss to the error redirect', async () => {
+    const params = errorRedirect(await authorize({ ...validQuery, state: 's'.repeat(513) }));
     expect(params.get('iss')).toBe('https://mcp.example.com');
-    const longState = errorRedirect(await authorize({ ...validQuery, state: 's'.repeat(513) }));
-    expect(longState.get('iss')).toBe('https://mcp.example.com');
   });
 
   it('does not spend the global budget on invalid requests from many addresses', async () => {
@@ -347,7 +343,7 @@ describe('GET /oauth/authorize', () => {
         .get('/oauth/authorize')
         .set('X-Forwarded-For', fromAddress(i))
         .query({ ...validQuery, code_challenge: 'short' });
-      expect(res.status).toBe(302);
+      expect(res.status).toBe(400);
     }
     expect(db.table('mcpRateLimits').has('authorize:all')).toBe(false);
     const res = await request(proxied)
@@ -375,6 +371,63 @@ describe('GET /oauth/authorize', () => {
     const res = await authorize(validQuery);
     expect(res.status).toBe(429);
     expect(res.type).toBe('text/html');
+  });
+});
+
+describe('client metadata fetches', () => {
+  const metadataUrl = (i: number) => `https://client${i}.example.com/metadata.json`;
+  let fetches: number;
+
+  beforeEach(() => {
+    fetches = 0;
+    vi.mocked(resolveClient).mockReset().mockImplementation(actualClients.resolveClient);
+    vi.mocked(fetchClientMetadata)
+      .mockReset()
+      .mockImplementation(async (url, beforeFetch) => {
+        await beforeFetch?.();
+        fetches += 1;
+        return { clientId: url, clientName: 'Example', redirectUris: [redirectUri] };
+      });
+  });
+
+  it('fetches nothing for a URL client_id with a bad response_type', async () => {
+    const res = await authorize({
+      ...validQuery,
+      client_id: metadataUrl(1),
+      response_type: 'token',
+    });
+    expect(res.status).toBe(400);
+    expect(fetchClientMetadata).not.toHaveBeenCalled();
+    expect(db.table('mcpRateLimits').has('cimd:all')).toBe(false);
+  });
+
+  it('caps uncached metadata fetches at 300 per hour across addresses', async () => {
+    for (let i = 0; i < 300; i++) {
+      const res = await request(proxied)
+        .get('/oauth/authorize')
+        .set('X-Forwarded-For', fromAddress(i))
+        .query({ ...validQuery, client_id: metadataUrl(i) });
+      expect(res.status).toBe(302);
+    }
+    const res = await request(proxied)
+      .get('/oauth/authorize')
+      .set('X-Forwarded-For', fromAddress(300))
+      .query({ ...validQuery, client_id: metadataUrl(300) });
+    expect(res.status).toBe(429);
+    expect(res.type).toBe('text/html');
+    expect(fetches).toBe(300);
+  }, 60_000);
+
+  it('still lets a stored client through when the fetch budget is used up', async () => {
+    fullBucket('cimd:all', 300);
+    db.table('mcpClients').set(client.clientId, {
+      clientName: client.clientName,
+      redirectUris: client.redirectUris,
+    });
+    const res = await authorize(validQuery);
+    expect(res.status).toBe(302);
+    expect(res.headers.location).toContain('https://app.example.com/connect/authorize?request=');
+    expect(fetchClientMetadata).not.toHaveBeenCalled();
   });
 });
 
