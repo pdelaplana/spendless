@@ -378,6 +378,18 @@ describe('list_expenses date range', () => {
     ]);
   });
 
+  it('returns a legacy document that passes the output schema', async () => {
+    seed();
+    add('legacy', { amount: '12.50', description: 123, tags: null });
+    const result = await run({ from: '2026-12-01' });
+    expect(() => config.outputSchema.parse(result.structuredContent)).not.toThrow();
+    expect(result.structuredContent?.expenses[0]).toMatchObject({
+      amount: 12.5,
+      description: '123',
+      tags: [],
+    });
+  });
+
   it('accepts a date-time with offset', async () => {
     seed();
     add('a', { date: ts('2026-12-05T10:00:00Z') });

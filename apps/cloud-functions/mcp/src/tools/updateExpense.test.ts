@@ -366,12 +366,21 @@ describe('update_expense', () => {
     });
   });
 
-  it('is not found when the stored accountId is another user', async () => {
+  it('updates a legacy expense without accountId under the user path', async () => {
     seed();
-    db.table('accounts/u1/spending').set('e2', storedExpense({ accountId: 'u2' }));
+    const { accountId: _accountId, ...legacy } = storedExpense();
+    db.table('accounts/u1/spending').set('e2', legacy);
+    const result = await run({ expenseId: 'e2', mood: 'happy' });
+    expect(result.isError).toBeUndefined();
+    expect(db.table('accounts/u1/spending').get('e2')?.emotionalState).toBe('happy');
+  });
+
+  it('is not found when the expense exists only under another user path', async () => {
+    seed();
+    db.table('accounts/u2/spending').set('e2', storedExpense({ accountId: 'u2' }));
     const result = await run({ expenseId: 'e2', mood: 'happy' });
     expect(result.content[0].text).toBe('Expense not found.');
-    expect(db.table('accounts/u1/spending').get('e2')?.emotionalState).toBe('neutral');
+    expect(db.table('accounts/u2/spending').get('e2')?.emotionalState).toBe('neutral');
   });
 
   it('is not found for a free user when the expense is 45 days old, found for premium', async () => {

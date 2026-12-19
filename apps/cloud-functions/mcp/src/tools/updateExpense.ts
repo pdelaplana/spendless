@@ -60,7 +60,7 @@ export function registerUpdateExpense(server: McpServer, uid: string) {
         const ref = db.collection(`accounts/${uid}/spending`).doc(input.expenseId);
         const snapshot = await ref.get();
         const stored = snapshot.exists ? (snapshot.data() as SpendDoc | undefined) : undefined;
-        if (!stored || stored.accountId !== uid) throw notFound();
+        if (!stored) throw notFound();
         if (ctx.historyStart && stored.date.toDate() < ctx.historyStart) throw notFound();
 
         const wallets = await loadPeriodWallets(uid, stored.periodId);

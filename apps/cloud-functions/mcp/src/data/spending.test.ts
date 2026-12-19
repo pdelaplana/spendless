@@ -185,4 +185,42 @@ describe('toExpense', () => {
     expect(moodOf(null)).toBe('neutral');
     expect(moodOf('')).toBe('neutral');
   });
+
+  it('coerces the fields of a legacy document', () => {
+    const legacy = {
+      date: Timestamp.fromDate(NOW),
+      category: 'want',
+      amount: '12.50',
+      description: 42,
+      walletId: 'w1',
+      tags: null,
+      notes: 7,
+      satisfactionRating: '4',
+      necessityRating: 'high',
+    } as never;
+    expect(toExpense('e1', legacy, {})).toMatchObject({
+      amount: 12.5,
+      description: '42',
+      notes: '7',
+      tags: [],
+      satisfactionRating: 4,
+      necessityRating: 0,
+    });
+  });
+
+  it('falls back to empty values for missing or broken fields', () => {
+    const broken = {
+      date: Timestamp.fromDate(NOW),
+      amount: 'n/a',
+      tags: ['a', 3],
+    } as never;
+    expect(toExpense('e1', broken, {})).toMatchObject({
+      amount: 0,
+      description: '',
+      notes: '',
+      tags: ['a', '3'],
+      satisfactionRating: 0,
+      necessityRating: 0,
+    });
+  });
 });

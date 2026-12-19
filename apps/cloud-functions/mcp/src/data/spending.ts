@@ -78,6 +78,13 @@ export async function saveSpend(uid: string, doc: SpendDoc): Promise<SavedExpens
   return { id: ref.id, doc };
 }
 
+const finiteOrZero = (value: unknown) => {
+  const number = Number(value ?? 0);
+  return Number.isFinite(number) ? number : 0;
+};
+
+const textOrEmpty = (value: unknown) => (value == null ? '' : String(value));
+
 export function toExpense(
   id: string,
   doc: Partial<SpendDoc>,
@@ -87,16 +94,16 @@ export function toExpense(
   return {
     id,
     date: (doc.date as Timestamp).toDate().toISOString(),
-    amount: doc.amount as number,
-    description: doc.description as string,
+    amount: finiteOrZero(doc.amount),
+    description: textOrEmpty(doc.description),
     category,
     categoryLabel: CATEGORY_LABELS[category as Category] ?? category,
     wallet: walletNames[doc.walletId as string] ?? '',
-    notes: doc.notes ?? '',
-    tags: doc.tags ?? [],
+    notes: textOrEmpty(doc.notes),
+    tags: Array.isArray(doc.tags) ? doc.tags.map(String) : [],
     mood: doc.emotionalState ? String(doc.emotionalState) : 'neutral',
     moodContexts: doc.emotionalContext ?? [],
-    satisfactionRating: doc.satisfactionRating ?? 0,
-    necessityRating: doc.necessityRating ?? 0,
+    satisfactionRating: finiteOrZero(doc.satisfactionRating),
+    necessityRating: finiteOrZero(doc.necessityRating),
   };
 }
