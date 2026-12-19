@@ -1,0 +1,160 @@
+import type { McpServer } from '@modelcontextprotocol/server';
+import { z } from 'zod';
+import { loadContext } from '../data/context.js';
+import { type SpendDoc, buildSpendDoc, toExpense } from '../data/spending.js';
+import { recomputeWalletBalance, resolveWallet } from '../data/wallets.js';
+import { db } from '../firebase.js';
+import { ToolMessage, toToolResult } from './errors.js';
+import { CATEGORIES, MOODS, expenseInput, roundMoney } from './schemas.js';
+
+const MAX_LINES = 100;
+const TOO_OLD = 'Older than 30 days. Older history needs premium.';
+
+const description =
+  'Saves several expenses at once into the current spending period, for example the lines of a bank statement that the user approved. ' +
+  'Every line needs a date. ' +
+  'Before you call it, show the user the list of lines to add and wait for approval. ' +
+  'Do not ask how each purchase felt.';
+
+const lineSchema = expenseInput.required({ date: true });
+
+const inputSchema = z.object({
+  expenses: z.array(z.unknown()).min(1).max(MAX_LINES),
+});
+
+const outputSchema = z.object({
+  saved: z.array(
+    z.object({
+      id: z.string(),
+      date: z.string(),
+      amount: z.number(),
+      description: z.string(),
+      category: z.enum(CATEGORIES),
+      categoryLabel: z.string(),
+      wallet: z.string(),
+      notes: z.string(),
+      tags: z.array(z.string()),
+      mood: z.enum(MOODS),
+      moodContexts: z.array(z.string()),
+      satisfactionRating: z.number(),
+      necessityRating: z.number(),
+    }),
+  ),
+  skipped: z.array(z.object({ index: z.number(), reason: z.string() })),
+  wallets: z.array(
+    z.object({
+      name: z.string(),
+      limit: z.number().nullable(),
+      spent: z.number(),
+      available: z.number().nullable(),
+    }),
+  ),
+});
+
+const reasonFor = (error: z.ZodError) => {
+  const issue = error.issues[0];
+  const field = issue.path.join('.');
+  const raw = issue as { code: string; origin?: string; minimum?: unknown; maximum?: unknown };
+  let text = issue.message;
+  if (raw.code === 'invalid_type' && issue.message.includes('received undefined')) {
+    text = 'is required';
+  } else if (raw.code === 'too_small' && raw.origin === 'string') {
+    text = `must have at least ${raw.minimum} characters`;
+  } else if (raw.code === 'too_big' && raw.origin === 'string') {
+    text = `must have at most ${raw.maximum} characters`;
+  } else if (raw.code === 'too_small' && raw.origin === 'number') {
+    text = `must be at least ${raw.minimum}`;
+  } else if (raw.code === 'too_big' && raw.origin === 'number') {
+    text = `must be at most ${raw.maximum}`;
+  }
+  return field ? `${field}: ${text}` : text;
+};
+
+export function registerAddExpenses(server: McpServer, uid: string) {
+  server.registerTool(
+    'add_expenses',
+    {
+      title: 'Add expenses',
+      description,
+      inputSchema,
+      outputSchema,
+      annotations: {
+        title: 'Add expenses',
+        readOnlyHint: false,
+        destructiveHint: false,
+        idempotentHint: false,
+        openWorldHint: false,
+      },
+    },
+    (input) =>
+      toToolResult(async () => {
+        const ctx = await loadContext(uid);
+        const period = ctx.period;
+        if (!period) {
+          throw new ToolMessage('Start a period in the Spendless app first.');
+        }
+
+        const now = new Date();
+        const skipped: Array<{ index: number; reason: string }> = [];
+        const valid: Array<{ index: number; walletId: string; doc: SpendDoc }> = [];
+        const walletsById = new Map<string, { id: string; name: string }>();
+
+        input.expenses.forEach((raw, index) => {
+          const parsed = lineSchema.safeParse(raw);
+          if (!parsed.success) {
+            skipped.push({ index, reason: reasonFor(parsed.error) });
+            return;
+          }
+          const line = parsed.data;
+          if (ctx.historyStart && line.date < ctx.historyStart) {
+            skipped.push({ index, reason: TOO_OLD });
+            return;
+          }
+          try {
+            const wallet = resolveWallet(ctx, line.wallet);
+            walletsById.set(wallet.id, wallet);
+            valid.push({ index, walletId: wallet.id, doc: buildSpendDoc(ctx, wallet, line, now) });
+          } catch (error) {
+            if (error instanceof ToolMessage) {
+              skipped.push({ index, reason: error.message });
+              return;
+            }
+            throw error;
+          }
+        });
+
+        const names = Object.fromEntries([...walletsById].map(([id, w]) => [id, w.name]));
+        const saved = [];
+        const wallets = [];
+
+        if (valid.length > 0) {
+          const batch = db.batch();
+          for (const { doc } of valid) {
+            const ref = db.collection(`accounts/${uid}/spending`).doc();
+            batch.set(ref, doc);
+            saved.push(toExpense(ref.id, doc, names));
+          }
+          await batch.commit();
+
+          for (const walletId of new Set(valid.map((line) => line.walletId))) {
+            const updated = await recomputeWalletBalance(uid, period.id, walletId);
+            const hasLimit = updated.spendingLimit > 0;
+            wallets.push({
+              name: names[walletId],
+              limit: hasLimit ? updated.spendingLimit : null,
+              spent: updated.currentBalance,
+              available: hasLimit
+                ? roundMoney(updated.spendingLimit - updated.currentBalance)
+                : null,
+            });
+          }
+        }
+
+        const result = { saved, skipped, wallets };
+        return {
+          content: [{ type: 'text' as const, text: JSON.stringify(result) }],
+          structuredContent: result,
+        };
+      }),
+  );
+}
