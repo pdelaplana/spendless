@@ -503,45 +503,12 @@ describe('POST /oauth/revoke', () => {
   });
 });
 
-describe('per-client buckets', () => {
-  const fill = (key: string) => {
-    const now = Date.now();
-    db.table('mcpRateLimits').set(key, {
-      count: 600,
-      windowStart: Timestamp.fromMillis(now),
-      expiresAt: Timestamp.fromMillis(now + 3_600_000),
-    });
-  };
-  const bucket = (route: string, clientId: string) =>
-    `${route}:c:${createHash('sha256').update(clientId).digest('hex')}`;
-
-  it('limits token calls for one client_id and leaves others alone', async () => {
-    fill(bucket('token', 'busy'));
-    const limited = await token({ grant_type: 'password', client_id: 'busy' });
-    expect(limited.status).toBe(429);
-    expect(limited.body).toEqual({ error: 'too_many_requests' });
-    const other = await token({ grant_type: 'password', client_id: 'quiet' });
-    expect(other.status).toBe(400);
-  });
-
-  it('limits revoke calls for one client_id and leaves others alone', async () => {
-    fill(bucket('revoke', 'busy'));
-    const limited = await request(app)
-      .post('/oauth/revoke')
-      .type('form')
-      .send({ client_id: 'busy' });
-    expect(limited.status).toBe(429);
-    const other = await request(app)
-      .post('/oauth/revoke')
-      .type('form')
-      .send({ client_id: 'quiet' });
-    expect(other.status).toBe(200);
-  });
-
-  it('skips the bucket when client_id is missing or longer than 2048 characters', async () => {
-    await token({ grant_type: 'password' });
-    await token({ grant_type: 'password', client_id: 'x'.repeat(2049) });
+describe('no per-client buckets', () => {
+  it('creates no :c: rate-limit document for token or revoke calls', async () => {
+    await token({ grant_type: 'password', client_id: 'client-1' });
+    await request(app).post('/oauth/revoke').type('form').send({ client_id: 'client-1' });
     const keys = [...db.table('mcpRateLimits').keys()];
-    expect(keys.filter((key) => key.startsWith('token:c:'))).toEqual([]);
+    expect(keys.length).toBeGreaterThan(0);
+    expect(keys.filter((key) => key.includes(':c:'))).toEqual([]);
   });
 });
