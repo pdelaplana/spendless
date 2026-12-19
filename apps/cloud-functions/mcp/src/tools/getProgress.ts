@@ -5,7 +5,7 @@ import { loadContext, loadPeriodWallets, toPeriod } from '../data/context.js';
 import { walletSummary } from '../data/wallets.js';
 import { db } from '../firebase.js';
 import { walletOutput } from './addExpense.js';
-import { toToolResult } from './errors.js';
+import { guarded } from './guard.js';
 import { CATEGORY_LABELS, roundMoney } from './schemas.js';
 
 const description =
@@ -124,7 +124,7 @@ export function registerGetProgress(server: McpServer, uid: string) {
       annotations: { title: 'Get progress', readOnlyHint: true, openWorldHint: false },
     },
     () =>
-      toToolResult(async () => {
+      guarded(uid, async () => {
         const ctx = await loadContext(uid);
         const { period, plan, currency } = ctx;
         const now = new Date();

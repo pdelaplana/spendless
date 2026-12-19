@@ -5,16 +5,18 @@ import { type Wallet, loadContext } from '../data/context.js';
 import { type SpendDoc, buildSpendDoc, toExpense } from '../data/spending.js';
 import { recomputeWalletBalance, resolveWallet, walletSummary } from '../data/wallets.js';
 import { db } from '../firebase.js';
-import { ToolMessage, toToolResult } from './errors.js';
+import { ToolMessage } from './errors.js';
+import { guarded } from './guard.js';
 import { CATEGORIES, MOODS, expenseInput } from './schemas.js';
 
 const MAX_LINES = 100;
 const TOO_OLD = 'Older than 30 days. Older history needs premium.';
 
 const description =
-  'Saves several expenses at once into the current spending period, for example the lines of a bank statement that the user approved. ' +
-  'Every line needs a date. ' +
+  'Saves several expenses at once into the current spending period. Use it only for statement lines that the user approved. ' +
+  'Every line needs a date and keeps it, also when it is before the start of the period. ' +
   'Before you call it, show the user the list of lines to add and wait for approval. ' +
+  'Tag each line as for one expense, with at most 3 tags. ' +
   'Do not ask how each purchase felt. ' +
   'If a wallet has balancePending true, its lines are saved and must not be saved again; the balance updates the next time the app changes that wallet.';
 
@@ -90,7 +92,7 @@ export function registerAddExpenses(server: McpServer, uid: string) {
       },
     },
     (input) =>
-      toToolResult(async () => {
+      guarded(uid, async () => {
         const ctx = await loadContext(uid);
         const period = ctx.period;
         if (!period) {

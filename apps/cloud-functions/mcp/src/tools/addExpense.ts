@@ -4,13 +4,16 @@ import { z } from 'zod';
 import { loadContext } from '../data/context.js';
 import { buildSpendDoc, saveSpend, toExpense } from '../data/spending.js';
 import { recomputeWalletBalance, resolveWallet, walletSummary } from '../data/wallets.js';
-import { ToolMessage, toToolResult } from './errors.js';
+import { ToolMessage } from './errors.js';
+import { guarded } from './guard.js';
 import { MOODS, expenseInput } from './schemas.js';
 
 const description =
   'Saves one expense into the current spending period. ' +
+  'Send the local date of the user as YYYY-MM-DD. Pick one category. ' +
+  'Call list_tags before the first expense of a conversation, prefer existing tags, use at most 3, and tell the user which tags you used. ' +
   'Before you save an expense from a receipt, confirm the amount, the description and the date with the user. ' +
-  'If moodMissing is true in the result, ask the user once, lightly, how the purchase felt, and save the answer with update_expense. ' +
+  'If moodMissing is true in the result, ask the user one time, lightly, how the purchase felt, and save the answer with update_expense. Do not ask again. ' +
   'Save one expense per receipt for the total, unless the user asks for a split. ' +
   'If balancePending is true, the expense is saved and must not be saved again; the balance updates the next time the app changes that wallet.';
 
@@ -61,7 +64,7 @@ export function registerAddExpense(server: McpServer, uid: string) {
       },
     },
     (input) =>
-      toToolResult(async () => {
+      guarded(uid, async () => {
         const ctx = await loadContext(uid);
         const period = ctx.period;
         if (!period) {

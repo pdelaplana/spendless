@@ -478,7 +478,7 @@ describe('get_progress other cases', () => {
     const snapshot = () =>
       JSON.stringify(
         [...db.collections]
-          .filter(([, table]) => table.size > 0)
+          .filter(([name, table]) => name !== 'mcpRateLimits' && table.size > 0)
           .map(([name, table]) => [name, [...table]]),
       );
     const before = snapshot();

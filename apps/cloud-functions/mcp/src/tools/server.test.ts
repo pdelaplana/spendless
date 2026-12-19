@@ -1,7 +1,5 @@
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { buildServer } from './server.js';
-
-vi.mock('firebase-admin/auth', () => ({ getAuth: () => ({ getUser: vi.fn() }) }));
 
 const context = (extra?: Record<string, unknown>) =>
   ({

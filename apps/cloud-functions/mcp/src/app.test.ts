@@ -1,12 +1,10 @@
 import express from 'express';
+import { Timestamp } from 'firebase-admin/firestore';
 import request from 'supertest';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { FakeFirestore } from './testing/fakeFirestore.js';
 
-const { fake, getUser } = vi.hoisted(() => ({
-  fake: { current: undefined as unknown },
-  getUser: vi.fn(),
-}));
+const { fake } = vi.hoisted(() => ({ fake: { current: undefined as unknown } }));
 
 vi.mock('./firebase.js', () => ({
   db: new Proxy(
@@ -20,12 +18,11 @@ vi.mock('./firebase.js', () => ({
   ),
 }));
 
-vi.mock('firebase-admin/auth', () => ({ getAuth: () => ({ getUser }) }));
-
 process.env.MCP_PUBLIC_URL = 'https://mcp.example.com';
 process.env.APP_URL = 'https://app.example.com';
 
 import { createApp } from './app.js';
+import { sha256 } from './oauth/crypto.js';
 import {
   createAuthCode,
   createPendingRequest,
@@ -33,19 +30,20 @@ import {
   revokeConnection,
 } from './oauth/store.js';
 import { verifyAccessToken } from './oauth/verifier.js';
+import { SERVER_INSTRUCTIONS } from './tools/instructions.js';
 
 const PKCE_VERIFIER = 'dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk';
 const PKCE_CHALLENGE = 'E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM';
 const REDIRECT = 'https://client.example.com/cb';
 
-async function issueToken() {
+async function issueToken(uid = 'user-1') {
   const requestId = await createPendingRequest({
     clientId: 'client-1',
     clientName: 'Example',
     redirectUri: REDIRECT,
     codeChallenge: PKCE_CHALLENGE,
   });
-  const { code } = await createAuthCode(requestId, 'user-1');
+  const { code } = await createAuthCode(requestId, uid);
   return (await exchangeAuthCode(code, 'client-1', REDIRECT, PKCE_VERIFIER)).accessToken;
 }
 
@@ -79,7 +77,6 @@ const listTools = { jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} };
 
 beforeEach(() => {
   fake.current = new FakeFirestore();
-  getUser.mockReset();
 });
 
 afterEach(() => {
@@ -139,41 +136,142 @@ describe('POST /mcp authentication', () => {
   });
 });
 
+const callTool = (token: string, name: string, args: unknown) =>
+  rpc(token, {
+    jsonrpc: '2.0',
+    id: 2,
+    method: 'tools/call',
+    params: { name, arguments: args },
+  });
+
+const SIX_TOOLS: Array<[string, unknown]> = [
+  ['get_progress', {}],
+  ['list_expenses', {}],
+  ['list_tags', {}],
+  ['add_expense', { amount: 5, description: 'Lunch', category: 'want' }],
+  ['add_expenses', { expenses: [{ amount: 5, description: 'Lunch', category: 'want' }] }],
+  ['update_expense', { expenseId: 'e1', amount: 6 }],
+];
+
+const RATE_MESSAGE = 'Too many requests. Try again later.';
+
+const fillBucket = (uid: string, count: number) =>
+  (fake.current as FakeFirestore).table('mcpRateLimits').set(`tools:${sha256(uid)}`, {
+    count,
+    windowStart: Timestamp.now(),
+    expiresAt: Timestamp.fromMillis(Date.now() + 3600 * 1000),
+  });
+
 describe('POST /mcp with a valid token', () => {
-  it('lists the whoami tool', async () => {
+  it('lists exactly the six tools, with no whoami and nothing that deletes', async () => {
     const token = await issueToken();
     const res = await rpc(token, listTools);
     expect(res.status).toBe(200);
     const names = payload(res.body).result.tools.map((t: { name: string }) => t.name);
-    expect(names).toContain('whoami');
+    expect([...names].sort()).toEqual(
+      [
+        'add_expense',
+        'add_expenses',
+        'get_progress',
+        'list_expenses',
+        'list_tags',
+        'update_expense',
+      ].sort(),
+    );
+    expect(names.some((name: string) => name.includes('delete'))).toBe(false);
   });
 
-  it('calls whoami and returns the display name', async () => {
-    getUser.mockResolvedValue({ displayName: 'Pat', email: 'pat@example.com' });
+  it('carries the server instructions in the initialize result', async () => {
     const token = await issueToken();
     const res = await rpc(token, {
       jsonrpc: '2.0',
-      id: 2,
-      method: 'tools/call',
-      params: { name: 'whoami', arguments: {} },
+      id: 1,
+      method: 'initialize',
+      params: {
+        protocolVersion: '2025-06-18',
+        capabilities: {},
+        clientInfo: { name: 'test', version: '1' },
+      },
     });
-    expect(getUser).toHaveBeenCalledWith('user-1');
-    expect(payload(res.body).result.content[0].text).toBe('Pat');
+    expect(res.status).toBe(200);
+    expect(payload(res.body).result.instructions).toBe(SERVER_INSTRUCTIONS);
   });
 
-  it('falls back to the email, then to a generic name', async () => {
+  it('calls a real tool through the app', async () => {
     const token = await issueToken();
-    const call = (id: number) =>
-      rpc(token, {
-        jsonrpc: '2.0',
-        id,
-        method: 'tools/call',
-        params: { name: 'whoami', arguments: {} },
-      });
-    getUser.mockResolvedValueOnce({ email: 'pat@example.com' });
-    expect(payload((await call(3)).body).result.content[0].text).toBe('pat@example.com');
-    getUser.mockResolvedValueOnce({});
-    expect(payload((await call(4)).body).result.content[0].text).toBe('Spendless user');
+    const res = await callTool(token, 'list_tags', {});
+    expect(res.status).toBe(200);
+    expect(payload(res.body).result).toEqual({
+      content: [{ type: 'text', text: 'Finish setup in the Spendless app first.' }],
+      isError: true,
+    });
+  });
+});
+
+describe('tool rate limit', () => {
+  it.each(SIX_TOOLS)('%s returns the rate message and touches no user data', async (name, args) => {
+    const token = await issueToken();
+    fillBucket('user-1', 120);
+    const db = fake.current as FakeFirestore;
+    const names: string[] = [];
+    const collection = db.collection.bind(db);
+    db.collection = (collectionName: string) => {
+      names.push(collectionName);
+      return collection(collectionName);
+    };
+    const before = JSON.stringify(db.table('mcpRateLimits'), [...db.table('mcpRateLimits')]);
+
+    const res = await callTool(token, name, args);
+
+    expect(payload(res.body).result).toEqual({
+      content: [{ type: 'text', text: RATE_MESSAGE }],
+      isError: true,
+    });
+    expect(names.filter((n) => n.startsWith('accounts'))).toEqual([]);
+    expect(JSON.stringify(db.table('mcpRateLimits'), [...db.table('mcpRateLimits')])).toBe(before);
+    expect([...db.collections.keys()].some((n) => n.startsWith('accounts'))).toBe(false);
+  });
+
+  it('refuses the 121st call in an hour and allows the 120th', async () => {
+    const token = await issueToken();
+    fillBucket('user-1', 119);
+    const allowed = await callTool(token, 'list_tags', {});
+    expect(payload(allowed.body).result.content[0].text).toBe(
+      'Finish setup in the Spendless app first.',
+    );
+    const refused = await callTool(token, 'list_tags', {});
+    expect(payload(refused.body).result.content[0].text).toBe(RATE_MESSAGE);
+  });
+
+  it('does not limit a second user because of the bucket of the first', async () => {
+    const first = await issueToken('user-1');
+    const second = await issueToken('user-2');
+    fillBucket('user-1', 120);
+    const refused = await callTool(first, 'list_tags', {});
+    expect(payload(refused.body).result.content[0].text).toBe(RATE_MESSAGE);
+    const other = await callTool(second, 'list_tags', {});
+    expect(payload(other.body).result.content[0].text).toBe(
+      'Finish setup in the Spendless app first.',
+    );
+  });
+
+  it('keys the bucket on a hash, never on the raw user id', async () => {
+    const token = await issueToken('user-secret-uid');
+    await callTool(token, 'list_tags', {});
+    const keys = [...(fake.current as FakeFirestore).table('mcpRateLimits').keys()];
+    expect(keys).toEqual([`tools:${sha256('user-secret-uid')}`]);
+    expect(keys[0]).not.toContain('user-secret-uid');
+  });
+
+  it('fails closed when the limiter throws', async () => {
+    const token = await issueToken();
+    const db = fake.current as FakeFirestore;
+    db.runTransaction = () => Promise.reject(new Error('firestore down'));
+    const res = await callTool(token, 'list_tags', {});
+    expect(payload(res.body).error ?? payload(res.body).result?.isError).toBeTruthy();
+    expect(payload(res.body).result?.content?.[0]?.text).not.toBe(
+      'Finish setup in the Spendless app first.',
+    );
   });
 });
 

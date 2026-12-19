@@ -3,12 +3,12 @@ import type { Query } from 'firebase-admin/firestore';
 import { z } from 'zod';
 import { loadContext } from '../data/context.js';
 import { db } from '../firebase.js';
-import { toToolResult } from './errors.js';
+import { guarded } from './guard.js';
 import { cleanTags } from './schemas.js';
 
 const description =
   'Lists the tags that the user already uses, most used first. ' +
-  'Call it before you choose tags for a new expense, and prefer an existing tag over a new one.';
+  'Call it before you choose tags for the first expense you add in a conversation, and prefer an existing tag over a new one. Use at most 3 tags per expense.';
 
 const outputSchema = z.object({
   tags: z.array(z.object({ name: z.string(), count: z.number() })),
@@ -27,7 +27,7 @@ export function registerListTags(server: McpServer, uid: string) {
       annotations: { title: 'List tags', readOnlyHint: true, openWorldHint: false },
     },
     () =>
-      toToolResult(async () => {
+      guarded(uid, async () => {
         const ctx = await loadContext(uid);
         let query: Query = db.collection(`accounts/${uid}/spending`);
         if (ctx.historyStart) query = query.where('date', '>=', ctx.historyStart);

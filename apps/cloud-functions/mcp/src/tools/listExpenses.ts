@@ -5,7 +5,8 @@ import { type Wallet, loadContext, loadPeriodWallets } from '../data/context.js'
 import { type SpendDoc, toExpense } from '../data/spending.js';
 import { db } from '../firebase.js';
 import { expenseOutput } from './addExpense.js';
-import { ToolMessage, toToolResult } from './errors.js';
+import { ToolMessage } from './errors.js';
+import { guarded } from './guard.js';
 import { CATEGORIES, parseExpenseDate } from './schemas.js';
 
 const description =
@@ -108,7 +109,7 @@ export function registerListExpenses(server: McpServer, uid: string) {
       annotations: { title: 'List expenses', readOnlyHint: true, openWorldHint: false },
     },
     (input) =>
-      toToolResult(async () => {
+      guarded(uid, async () => {
         const ctx = await loadContext(uid);
         const { historyStart, period } = ctx;
         const ranged = input.from !== undefined || input.to !== undefined;
