@@ -44,6 +44,16 @@ async function rateLimited(
   return globalMax !== undefined && !(await allow(`${route}:all`, globalMax, HOUR));
 }
 
+const MAX_CLIENT_ID_LENGTH = 2048;
+const CLIENT_LIMIT = 600;
+
+async function clientLimited(route: string, clientId: string | undefined): Promise<boolean> {
+  if (clientId === undefined || clientId.length > MAX_CLIENT_ID_LENGTH) {
+    return false;
+  }
+  return !(await allow(`${route}:c:${sha256(clientId)}`, CLIENT_LIMIT, HOUR));
+}
+
 function redirectWithError(
   res: express.Response,
   redirectUri: string,
@@ -170,7 +180,10 @@ export function oauthRouter(): express.Router {
 
   router.post('/oauth/token', form, async (req, res) => {
     res.set({ 'Cache-Control': 'no-store', Pragma: 'no-cache' });
-    if (await rateLimited(req, 'token', 120)) {
+    if (
+      (await rateLimited(req, 'token', 120)) ||
+      (await clientLimited('token', text(req.body?.client_id)))
+    ) {
       res.status(429).json({ error: 'too_many_requests' });
       return;
     }
@@ -223,7 +236,10 @@ export function oauthRouter(): express.Router {
   });
 
   router.post('/oauth/revoke', form, async (req, res) => {
-    if (await rateLimited(req, 'revoke', 120)) {
+    if (
+      (await rateLimited(req, 'revoke', 120)) ||
+      (await clientLimited('revoke', text(req.body?.client_id)))
+    ) {
       res.status(429).json({ error: 'too_many_requests' });
       return;
     }

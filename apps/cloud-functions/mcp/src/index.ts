@@ -7,6 +7,9 @@ Sentry.init({
   environment: process.env.ENVIRONMENT || 'development',
 });
 
-export const mcp = onRequest({ region: 'us-central1' }, createApp());
+export const mcp = onRequest(
+  { region: 'us-central1', maxInstances: 10, invoker: 'public' },
+  createApp(),
+);
 
 export { mcpGetAuthorizationRequest, mcpDecideAuthorization } from './oauth/callables.js';

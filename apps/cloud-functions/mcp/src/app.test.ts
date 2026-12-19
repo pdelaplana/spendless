@@ -133,7 +133,8 @@ describe('POST /mcp authentication', () => {
       .set('Accept', 'application/json, text/event-stream')
       .set('Authorization', `Bearer ${token}`)
       .send(listTools);
-    expect([401, 403]).toContain(res.status);
+    expect(res.status).toBe(401);
+    expect(res.headers['www-authenticate']).toContain('Bearer');
   });
 });
 
@@ -213,6 +214,11 @@ describe('proxy trust', () => {
 
   it('takes the address two hops from the right', async () => {
     expect(await ipOf('6.6.6.6, 1.2.3.4, 10.0.0.1')).toBe('1.2.3.4');
+  });
+
+  it('reads the hop count from TRUST_PROXY_HOPS', async () => {
+    vi.stubEnv('TRUST_PROXY_HOPS', '1');
+    expect(await ipOf('6.6.6.6, 1.2.3.4, 10.0.0.1')).toBe('10.0.0.1');
   });
 
   it('ignores attacker-controlled entries on the left', async () => {
