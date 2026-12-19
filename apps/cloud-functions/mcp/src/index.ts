@@ -12,4 +12,9 @@ export const mcp = onRequest(
   createApp(),
 );
 
-export { mcpGetAuthorizationRequest, mcpDecideAuthorization } from './oauth/callables.js';
+export {
+  mcpGetAuthorizationRequest,
+  mcpDecideAuthorization,
+  mcpListConnections,
+  mcpRevokeConnection,
+} from './oauth/callables.js';

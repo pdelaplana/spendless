@@ -203,7 +203,7 @@ describe('rotateRefreshToken', () => {
     advance(100);
     await rotateRefreshToken(pair.refreshToken, 'client-1');
     const [connection] = await listConnections('user-1');
-    expect(connection.lastUsedAt.getTime()).toBe(Date.now());
+    expect(connection.lastUsedAt?.getTime()).toBe(Date.now());
     expect(connection.createdAt.getTime()).toBe(Date.now() - 100_000);
   });
 

@@ -38,7 +38,7 @@ export type Connection = {
   clientId: string;
   clientName: string;
   createdAt: Date;
-  lastUsedAt: Date;
+  lastUsedAt: Date | null;
 };
 
 const REQUESTS = 'mcpAuthRequests';
@@ -223,7 +223,9 @@ export async function revokeConnection(connectionId: string, uid?: string): Prom
   if (!data) {
     return;
   }
-  await connectionRef.update({ revokedAt: timestamp() });
+  if (!data.revokedAt) {
+    await connectionRef.update({ revokedAt: timestamp() });
+  }
   const batch = db.batch();
   for (const collection of [ACCESS_TOKENS, REFRESH_TOKENS]) {
     const tokens = await db.collection(collection).where('connectionId', '==', connectionId).get();
@@ -266,12 +268,13 @@ export async function lookupAccessToken(
   };
 }
 
-export async function listConnections(uid: string): Promise<Connection[]> {
+export async function listConnections(uid: string, limit = 50): Promise<Connection[]> {
   const snapshot = await db
     .collection(CONNECTIONS)
     .where('uid', '==', uid)
     .where('revokedAt', '==', null)
     .orderBy('createdAt', 'desc')
+    .limit(limit)
     .get();
   return snapshot.docs.map((doc) => {
     const data = doc.data();
@@ -280,7 +283,7 @@ export async function listConnections(uid: string): Promise<Connection[]> {
       clientId: data.clientId,
       clientName: data.clientName,
       createdAt: data.createdAt.toDate(),
-      lastUsedAt: data.lastUsedAt.toDate(),
+      lastUsedAt: data.lastUsedAt?.toDate() ?? null,
     };
   });
 }

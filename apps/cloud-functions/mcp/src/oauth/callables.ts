@@ -8,10 +8,19 @@ import {
   createAuthCode,
   deletePendingRequest,
   getPendingRequest,
+  listConnections,
+  revokeConnection,
 } from './store.js';
 
 const getSchema = z.object({ requestId: z.string().min(1).max(128) });
 const decideSchema = getSchema.extend({ approve: z.boolean() });
+const revokeSchema = z.object({
+  connectionId: z
+    .string()
+    .min(1)
+    .max(128)
+    .refine((id) => !id.includes('/')),
+});
 
 function requireUid(uid: string | undefined): string {
   if (!uid) {
@@ -87,10 +96,49 @@ export function decideAuthorizationHandler(uid: string | undefined, data: unknow
   });
 }
 
+export function listConnectionsHandler(uid: string | undefined) {
+  return guarded(async () => {
+    const userId = requireUid(uid);
+    const connections = await listConnections(userId);
+    return {
+      connections: connections.map((connection) => ({
+        id: connection.id,
+        clientName: connection.clientName,
+        createdAt: connection.createdAt.toISOString(),
+        lastUsedAt: connection.lastUsedAt?.toISOString() ?? null,
+      })),
+    };
+  });
+}
+
+export function revokeConnectionHandler(uid: string | undefined, data: unknown) {
+  return guarded(async () => {
+    const userId = requireUid(uid);
+    const { connectionId } = parse(revokeSchema, data);
+    try {
+      await revokeConnection(connectionId, userId);
+    } catch (error) {
+      if (error instanceof OAuthError) {
+        throw new HttpsError('not-found', 'Connection not found.');
+      }
+      throw error;
+    }
+    return { success: true as const };
+  });
+}
+
 export const mcpGetAuthorizationRequest = onCall({ region: 'us-central1' }, (request) =>
   getAuthorizationRequestHandler(request.auth?.uid, request.data),
 );
 
 export const mcpDecideAuthorization = onCall({ region: 'us-central1' }, (request) =>
   decideAuthorizationHandler(request.auth?.uid, request.data),
+);
+
+export const mcpListConnections = onCall({ region: 'us-central1' }, (request) =>
+  listConnectionsHandler(request.auth?.uid),
+);
+
+export const mcpRevokeConnection = onCall({ region: 'us-central1' }, (request) =>
+  revokeConnectionHandler(request.auth?.uid, request.data),
 );

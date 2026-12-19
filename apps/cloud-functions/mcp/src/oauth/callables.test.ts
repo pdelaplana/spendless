@@ -21,8 +21,20 @@ process.env.MCP_PUBLIC_URL = 'https://mcp.example.com';
 process.env.APP_URL = 'https://app.example.com';
 
 import * as Sentry from '@sentry/node';
-import { decideAuthorizationHandler, getAuthorizationRequestHandler } from './callables.js';
-import { createPendingRequest, exchangeAuthCode, getPendingRequest } from './store.js';
+import {
+  decideAuthorizationHandler,
+  getAuthorizationRequestHandler,
+  listConnectionsHandler,
+  revokeConnectionHandler,
+} from './callables.js';
+import {
+  createAuthCode,
+  createPendingRequest,
+  exchangeAuthCode,
+  getPendingRequest,
+  lookupAccessToken,
+  rotateRefreshToken,
+} from './store.js';
 
 const verifier = 'dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk';
 const challenge = 'E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM';
@@ -225,6 +237,147 @@ describe('decideAuthorizationHandler', () => {
     );
     expect(error.code).toBe('internal');
     expect(error.message).toBe('Something went wrong.');
+    expect(Sentry.captureException).toHaveBeenCalledOnce();
+  });
+});
+
+async function connect(uid: string, clientName = 'Example AI') {
+  const id = await createPendingRequest({ ...base, clientName });
+  const { code } = await createAuthCode(id, uid);
+  return exchangeAuthCode(code, base.clientId, redirectUri, verifier);
+}
+
+const connectionIds = () => [...db.table('mcpConnections').keys()];
+
+describe('listConnectionsHandler', () => {
+  it('requires auth', async () => {
+    const error = await rejection(listConnectionsHandler(undefined));
+    expect(error.code).toBe('unauthenticated');
+  });
+
+  it('returns an empty list when there are no connections', async () => {
+    expect(await listConnectionsHandler('u1')).toEqual({ connections: [] });
+  });
+
+  it('returns only the connections of the caller, newest first, with only safe keys', async () => {
+    await connect('u1', 'First');
+    await connect('u2', 'Other user');
+    vi.setSystemTime(Date.now() + 60_000);
+    await connect('u1', 'Second');
+    const { connections } = await listConnectionsHandler('u1');
+    expect(connections.map((c) => c.clientName)).toEqual(['Second', 'First']);
+    for (const connection of connections) {
+      expect(Object.keys(connection).sort()).toEqual([
+        'clientName',
+        'createdAt',
+        'id',
+        'lastUsedAt',
+      ]);
+    }
+    expect(connections[0].createdAt).toBe('2026-01-01T00:01:00.000Z');
+    expect(connections[0].lastUsedAt).toBe('2026-01-01T00:01:00.000Z');
+  });
+
+  it('returns null lastUsedAt for a connection that was never used', async () => {
+    await connect('u1');
+    const [id] = connectionIds();
+    await db.collection('mcpConnections').doc(id).update({ lastUsedAt: null });
+    const { connections } = await listConnectionsHandler('u1');
+    expect(connections[0].lastUsedAt).toBeNull();
+  });
+
+  it('omits revoked connections', async () => {
+    await connect('u1', 'Kept');
+    await connect('u1', 'Gone');
+    const gone = connectionIds().find(
+      (id) => db.table('mcpConnections').get(id)?.clientName === 'Gone',
+    ) as string;
+    await revokeConnectionHandler('u1', { connectionId: gone });
+    const { connections } = await listConnectionsHandler('u1');
+    expect(connections.map((c) => c.clientName)).toEqual(['Kept']);
+  });
+
+  it('returns at most 50 connections', async () => {
+    for (let i = 0; i < 51; i++) {
+      await connect('u1');
+    }
+    const { connections } = await listConnectionsHandler('u1');
+    expect(connections).toHaveLength(50);
+  });
+
+  it('hides internal errors and reports them', async () => {
+    fake.current = {
+      collection: () => {
+        throw new Error('secret detail');
+      },
+    };
+    const error = await rejection(listConnectionsHandler('u1'));
+    expect(error.code).toBe('internal');
+    expect(Sentry.captureException).toHaveBeenCalledOnce();
+  });
+});
+
+describe('revokeConnectionHandler', () => {
+  it('requires auth', async () => {
+    const error = await rejection(revokeConnectionHandler(undefined, { connectionId: 'a' }));
+    expect(error.code).toBe('unauthenticated');
+  });
+
+  it('rejects invalid input', async () => {
+    for (const data of [
+      { connectionId: 5 },
+      { connectionId: '' },
+      { connectionId: 'a/b' },
+      { connectionId: 'x'.repeat(129) },
+      {},
+      null,
+    ]) {
+      const error = await rejection(revokeConnectionHandler('u1', data));
+      expect(error.code).toBe('invalid-argument');
+    }
+  });
+
+  it('revokes the connection so its tokens stop working', async () => {
+    const pair = await connect('u1');
+    const [id] = connectionIds();
+    expect(await revokeConnectionHandler('u1', { connectionId: id })).toEqual({ success: true });
+    expect(await lookupAccessToken(pair.accessToken)).toBeNull();
+    const error = await rejection(rotateRefreshToken(pair.refreshToken, base.clientId));
+    expect(error).toMatchObject({ code: 'invalid_grant' });
+    expect((await listConnectionsHandler('u1')).connections).toEqual([]);
+  });
+
+  it('throws the same not-found for an unknown id and another user, and changes nothing', async () => {
+    const pair = await connect('u2');
+    const [id] = connectionIds();
+    const before = structuredClone([...db.table('mcpConnections')]);
+    const other = await rejection(revokeConnectionHandler('u1', { connectionId: id }));
+    const unknown = await rejection(revokeConnectionHandler('u1', { connectionId: 'missing' }));
+    expect(other.code).toBe('not-found');
+    expect(unknown.code).toBe('not-found');
+    expect(other.message).toBe(unknown.message);
+    expect([...db.table('mcpConnections')]).toEqual(before);
+    expect(await lookupAccessToken(pair.accessToken)).not.toBeNull();
+  });
+
+  it('succeeds when revoking twice and keeps the first revokedAt', async () => {
+    await connect('u1');
+    const [id] = connectionIds();
+    await revokeConnectionHandler('u1', { connectionId: id });
+    const first = db.table('mcpConnections').get(id)?.revokedAt;
+    vi.setSystemTime(Date.now() + 60_000);
+    expect(await revokeConnectionHandler('u1', { connectionId: id })).toEqual({ success: true });
+    expect(db.table('mcpConnections').get(id)?.revokedAt).toEqual(first);
+  });
+
+  it('hides internal errors and reports them', async () => {
+    fake.current = {
+      collection: () => {
+        throw new Error('secret detail');
+      },
+    };
+    const error = await rejection(revokeConnectionHandler('u1', { connectionId: 'a' }));
+    expect(error.code).toBe('internal');
     expect(Sentry.captureException).toHaveBeenCalledOnce();
   });
 });

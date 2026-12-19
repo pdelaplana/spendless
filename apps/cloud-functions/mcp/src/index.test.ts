@@ -11,5 +11,7 @@ describe('index', () => {
     expect(index.mcp).toBeDefined();
     expect(index.mcpGetAuthorizationRequest).toBeDefined();
     expect(index.mcpDecideAuthorization).toBeDefined();
+    expect(index.mcpListConnections).toBeDefined();
+    expect(index.mcpRevokeConnection).toBeDefined();
   });
 });
