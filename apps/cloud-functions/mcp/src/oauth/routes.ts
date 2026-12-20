@@ -14,7 +14,7 @@ import {
 } from './store.js';
 
 const HOUR = 3600;
-const MAX_STATE_LENGTH = 512;
+const MAX_STATE_LENGTH = 4096;
 const CODE_CHALLENGE = /^[A-Za-z0-9_-]{43}$/;
 const CODE_VERIFIER = /^[A-Za-z0-9._~-]{43,128}$/;
 

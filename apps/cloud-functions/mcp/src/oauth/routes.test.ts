@@ -301,9 +301,17 @@ describe('GET /oauth/authorize', () => {
   });
 
   it('rejects an overlong state without echoing it', async () => {
-    const params = errorRedirect(await authorize({ ...validQuery, state: 's'.repeat(513) }));
+    const params = errorRedirect(await authorize({ ...validQuery, state: 's'.repeat(4097) }));
     expect(params.get('error')).toBe('invalid_request');
     expect(params.has('state')).toBe(false);
+  });
+
+  it('keeps a state of 4096 characters', async () => {
+    const state = 's'.repeat(4096);
+    const res = await authorize({ ...validQuery, state });
+    expect(res.headers.location).toContain('https://app.example.com/connect/authorize?request=');
+    const [stored] = [...db.table('mcpAuthRequests').values()];
+    expect(stored).toHaveProperty('state', state);
   });
 
   it('treats an empty state as no state', async () => {
@@ -319,7 +327,7 @@ describe('GET /oauth/authorize', () => {
     const res = await authorize({
       ...validQuery,
       redirect_uri: withQuery,
-      state: 's'.repeat(513),
+      state: 's'.repeat(4097),
     });
     expect(res.status).toBe(302);
     const location = new URL(res.headers.location);
@@ -334,7 +342,7 @@ describe('GET /oauth/authorize', () => {
   });
 
   it('adds iss to the error redirect', async () => {
-    const params = errorRedirect(await authorize({ ...validQuery, state: 's'.repeat(513) }));
+    const params = errorRedirect(await authorize({ ...validQuery, state: 's'.repeat(4097) }));
     expect(params.get('iss')).toBe('https://mcp.example.com');
   });
 
