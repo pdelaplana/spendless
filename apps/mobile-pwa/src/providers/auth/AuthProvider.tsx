@@ -9,10 +9,12 @@ import {
   type UserCredential,
   confirmPasswordReset as authConfirmPasswordReset,
   createUserWithEmailAndPassword,
+  getRedirectResult,
   onAuthStateChanged,
   sendPasswordResetEmail,
   signInWithEmailAndPassword,
   signInWithPopup,
+  signInWithRedirect,
   signOut,
   updateEmail as updateAuthEmail,
   updateProfile,
@@ -123,6 +125,13 @@ export const AuthProvider: FC<{ children: ReactNode }> = ({ children }) => {
             account: parsedAccount,
           });
         }
+
+        getRedirectResult(auth).catch((err) => {
+          Sentry.captureException(err, { tags: { auth_method: 'google-redirect' } });
+          if (isMounted) {
+            updateState({ error: 'Failed to sign in with Google. Please try again.' });
+          }
+        });
 
         unsubscribe = onAuthStateChanged(auth, async (currentUser) => {
           if (!isMounted) return;
@@ -247,10 +256,18 @@ export const AuthProvider: FC<{ children: ReactNode }> = ({ children }) => {
     }
   };
 
-  const signInWithGoogle = async (): Promise<UserCredential | undefined> => {
+  const signInWithGoogle = async (options?: {
+    redirect?: boolean;
+  }): Promise<UserCredential | undefined> => {
     updateState({ isSigningInWithGoogle: true, error: null });
     try {
       const provider = new GoogleAuthProvider();
+      if (options?.redirect) {
+        // The popup result is lost in a window that another site opened, such as an assistant's
+        // connect flow. The page leaves here and Firebase restores the user on return.
+        await signInWithRedirect(auth, provider);
+        return undefined;
+      }
       const userCredential = await signInWithPopup(auth, provider);
 
       // Log successful Google sign-in to Sentry

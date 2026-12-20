@@ -2,6 +2,7 @@ import { SpendlessLogo } from '@/components/brand';
 import InputFormField from '@/components/forms/fields/InputFormField';
 import { ActionButton, Gap } from '@/components/shared';
 import { StyledIonCard } from '@/components/ui';
+import { peekPostSignInRedirect } from '@/routes/postSignInRedirect';
 import { ROUTES } from '@/routes/routes.constants';
 import AuthPageLayout from '@components/layouts/AuthPageLayout';
 import {
@@ -105,7 +106,7 @@ const SigninPage: React.FC = () => {
 
   const handleGoogleSignIn = async () => {
     try {
-      await signInWithGoogle();
+      await signInWithGoogle({ redirect: peekPostSignInRedirect() !== null });
       // Navigation will be handled by the useEffect
     } catch (e) {
       // Error will be handled by useAuth
