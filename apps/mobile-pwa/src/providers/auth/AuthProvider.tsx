@@ -262,9 +262,10 @@ export const AuthProvider: FC<{ children: ReactNode }> = ({ children }) => {
     updateState({ isSigningInWithGoogle: true, error: null });
     try {
       const provider = new GoogleAuthProvider();
-      if (options?.redirect) {
-        // The popup result is lost in a window that another site opened, such as an assistant's
-        // connect flow. The page leaves here and Firebase restores the user on return.
+      // The redirect result is lost when the sign-in helper pages are on another site, so the
+      // redirect needs the auth domain to be this app's own host. Preview hosts keep the popup.
+      if (options?.redirect && auth.config.authDomain === window.location.hostname) {
+        // The page leaves here and Firebase restores the user on return.
         await signInWithRedirect(auth, provider);
         return undefined;
       }
