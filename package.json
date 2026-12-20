@@ -1,7 +1,7 @@
 {
   "name": "spendless-monorepo",
   "private": true,
-  "workspaces": ["apps/mobile-pwa", "apps/cloud-functions/functions", "apps/website", "packages/*"],
+  "workspaces": ["apps/mobile-pwa", "apps/cloud-functions/functions", "apps/cloud-functions/mcp", "apps/website", "packages/*"],
   "scripts": {
     "dev": "npm run dev --workspaces --if-present",
     "build": "npm run build --workspaces --if-present",
@@ -9,6 +9,9 @@
     "lint": "npm run lint --workspaces --if-present",
     "typecheck": "npm run typecheck --workspaces --if-present",
     "deploy": "npm run build && npx firebase deploy"
+  },
+  "overrides": {
+    "@modelcontextprotocol/express": { "express": "5.3.0" }
   },
   "packageManager": "npm@11.16.0+sha512.03be172fc3b199c7a06433163e459be5b110a6983c1dd6305b7ac10f6b0fa12e1440755a8df6b1064ab2ccb789df0474919fb9c684e322dc57685ede21752ccb"
 }

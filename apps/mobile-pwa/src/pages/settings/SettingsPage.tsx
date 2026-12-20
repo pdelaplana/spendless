@@ -13,10 +13,18 @@ import { useSpendingAccount } from '@/providers/spendingAccount';
 import { ROUTES } from '@/routes/routes.constants';
 import { StyledIonList, StyledItem, TransparentIonList } from '@/styles/IonList.styled';
 import { designSystem } from '@/theme/designSystem';
-import { IonCardContent, IonCardHeader, IonCardTitle, IonItem, IonLabel } from '@ionic/react';
-import { magnetSharp } from 'ionicons/icons';
+import {
+  IonCardContent,
+  IonCardHeader,
+  IonCardTitle,
+  IonIcon,
+  IonItem,
+  IonLabel,
+} from '@ionic/react';
+import { chatbubblesOutline, magnetSharp } from 'ionicons/icons';
 import { useEffect, useMemo } from 'react';
 import { type SubmitHandler, useForm } from 'react-hook-form';
+import { useTranslation } from 'react-i18next';
 import styled from 'styled-components';
 
 const DangerCard = styled(StyledIonCard)`
@@ -33,6 +41,7 @@ interface SettingsFormData {
 }
 
 const SettingsPage: React.FC = () => {
+  const { t } = useTranslation();
   const { signout } = useAuth();
   const { account, updateAccount, didMutationFail } = useSpendingAccount();
 
@@ -229,6 +238,12 @@ const SettingsPage: React.FC = () => {
           </IonCardHeader>
           <IonCardContent className='ion-no-padding'>
             <TransparentIonList lines='none' className='ion-no-padding ion-no-margin'>
+              <IonItem lines='full' routerLink={ROUTES.SETTINGS_ASSISTANTS} detail={true}>
+                <IonIcon icon={chatbubblesOutline} slot='start' />
+                <IonLabel>
+                  <h2>{t('connectedAssistants.settingsItem')}</h2>
+                </IonLabel>
+              </IonItem>
               <IonItem>
                 <IonLabel>
                   <h2>Export Data</h2>
