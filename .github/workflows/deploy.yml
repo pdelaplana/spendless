@@ -217,6 +217,7 @@ jobs:
         run: |
           echo "MCP_PUBLIC_URL=$MCP_PUBLIC_URL" > apps/cloud-functions/mcp/.env
           echo "APP_URL=$APP_URL" >> apps/cloud-functions/mcp/.env
+          echo "MCP_ICON_URL=${{ vars.MCP_ICON_URL }}" >> apps/cloud-functions/mcp/.env
           echo "SENTRY_DSN=${{ secrets.SENTRY_DSN }}" >> apps/cloud-functions/mcp/.env
           echo "ENVIRONMENT=${{ env.ENVIRONMENT }}" >> apps/cloud-functions/mcp/.env
           echo "TRUST_PROXY_HOPS=${{ vars.TRUST_PROXY_HOPS || '2' }}" >> apps/cloud-functions/mcp/.env
