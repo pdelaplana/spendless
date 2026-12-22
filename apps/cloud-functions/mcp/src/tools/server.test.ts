@@ -1,5 +1,10 @@
-import { describe, expect, it } from 'vitest';
-import { buildServer } from './server.js';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { buildServer, serverInfo } from './server.js';
+
+beforeEach(() => {
+  vi.stubEnv('MCP_PUBLIC_URL', 'https://mcp.example.com');
+  vi.stubEnv('APP_URL', 'https://app.example.com');
+});
 
 const context = (extra?: Record<string, unknown>) =>
   ({
@@ -18,5 +23,16 @@ describe('buildServer', () => {
 
   it('builds a server when the uid is present', async () => {
     expect(await build({ uid: 'user-1' })).toBeDefined();
+  });
+});
+
+describe('serverInfo', () => {
+  it('points the icons at the public MCP address', () => {
+    const info = serverInfo();
+    expect(info.websiteUrl).toBe('https://app.example.com');
+    expect(info.icons).toEqual([
+      { src: 'https://mcp.example.com/icon-192.png', mimeType: 'image/png', sizes: ['192x192'] },
+      { src: 'https://mcp.example.com/icon-512.png', mimeType: 'image/png', sizes: ['512x512'] },
+    ]);
   });
 });
