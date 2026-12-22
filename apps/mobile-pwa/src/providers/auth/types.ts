@@ -14,7 +14,7 @@ export interface AuthUser extends User {
 export interface AuthContextType {
   signup: (email: string, password: string, name?: string) => Promise<UserCredential | undefined>;
   signin: (email: string, password: string) => Promise<UserCredential | undefined>;
-  signInWithGoogle: () => Promise<UserCredential | undefined>;
+  signInWithGoogle: (options?: { redirect?: boolean }) => Promise<UserCredential | undefined>;
   signout: () => Promise<void>;
   setProfileData: ({
     key,

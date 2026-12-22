@@ -105,7 +105,7 @@ const SigninPage: React.FC = () => {
 
   const handleGoogleSignIn = async () => {
     try {
-      await signInWithGoogle();
+      await signInWithGoogle({ redirect: true });
       // Navigation will be handled by the useEffect
     } catch (e) {
       // Error will be handled by useAuth
