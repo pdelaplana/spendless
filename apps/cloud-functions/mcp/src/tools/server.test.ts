@@ -1,5 +1,7 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { buildServer, serverInfo } from './server.js';
+
+afterEach(() => vi.unstubAllEnvs());
 
 beforeEach(() => {
   vi.stubEnv('MCP_PUBLIC_URL', 'https://mcp.example.com');
@@ -31,8 +33,13 @@ describe('serverInfo', () => {
     const info = serverInfo();
     expect(info.websiteUrl).toBe('https://app.example.com');
     expect(info.icons).toEqual([
-      { src: 'https://mcp.example.com/icon-192.png', mimeType: 'image/png', sizes: ['192x192'] },
       { src: 'https://mcp.example.com/icon-512.png', mimeType: 'image/png', sizes: ['512x512'] },
+      { src: 'https://mcp.example.com/icon-192.png', mimeType: 'image/png', sizes: ['192x192'] },
     ]);
+  });
+
+  it('puts MCP_ICON_URL first when it is set', () => {
+    vi.stubEnv('MCP_ICON_URL', 'https://storage.googleapis.com/bucket/icon.png');
+    expect(serverInfo().icons[0].src).toBe('https://storage.googleapis.com/bucket/icon.png');
   });
 });

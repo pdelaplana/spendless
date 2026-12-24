@@ -1,5 +1,5 @@
 import { McpServer, type McpServerFactory } from '@modelcontextprotocol/server';
-import { appUrl, publicUrl } from '../config.js';
+import { appUrl, iconUrl, publicUrl } from '../config.js';
 import { registerAddExpense } from './addExpense.js';
 import { registerAddExpenses } from './addExpenses.js';
 import { registerGetProgress } from './getProgress.js';
@@ -13,11 +13,11 @@ export const serverInfo = () => ({
   title: 'Spendless',
   version: '1.0.0',
   websiteUrl: appUrl(),
-  icons: [192, 512].map((size) => ({
-    src: `${publicUrl()}/icon-${size}.png`,
-    mimeType: 'image/png',
-    sizes: [`${size}x${size}`],
-  })),
+  // Some clients read only the first icon.
+  icons: [
+    { src: iconUrl(), mimeType: 'image/png', sizes: ['512x512'] },
+    { src: `${publicUrl()}/icon-192.png`, mimeType: 'image/png', sizes: ['192x192'] },
+  ],
 });
 
 export const buildServer: McpServerFactory = (ctx) => {

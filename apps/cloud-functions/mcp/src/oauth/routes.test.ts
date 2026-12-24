@@ -118,6 +118,7 @@ describe('metadata', () => {
       token_endpoint_auth_methods_supported: ['none'],
       scopes_supported: ['spendless'],
       authorization_response_iss_parameter_supported: true,
+      logo_uri: 'https://mcp.example.com/icon-512.png',
     });
   });
 });

@@ -1,6 +1,6 @@
 import * as Sentry from '@sentry/node';
 import express from 'express';
-import { SCOPE, appUrl, publicUrl, resourceUrl } from '../config.js';
+import { SCOPE, appUrl, iconUrl, publicUrl, resourceUrl } from '../config.js';
 import { ClientMetadataError } from './clientRules.js';
 import { type OAuthClient, parseRegistration, registerClient, resolveClient } from './clients.js';
 import { sha256 } from './crypto.js';
@@ -92,6 +92,7 @@ export function oauthRouter(): express.Router {
       token_endpoint_auth_methods_supported: ['none'],
       scopes_supported: [SCOPE],
       authorization_response_iss_parameter_supported: true,
+      logo_uri: iconUrl(),
     });
   });
 
