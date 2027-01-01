@@ -12,6 +12,8 @@ import OnboardingFlow from '@/pages/onboarding/OnboardingFlow';
 import OnboardingFlowV2 from '@/pages/onboarding/OnboardingFlowV2';
 import ProfileInformationPage from '@/pages/profile/ProfileInformationPage';
 import ProfilePage from '@/pages/profile/ProfilePage';
+import ConnectAuthorizePage from '@/pages/settings/ConnectAuthorizePage';
+import ConnectedAssistantsPage from '@/pages/settings/ConnectedAssistantsPage';
 import SettingsPage from '@/pages/settings/SettingsPage';
 import AiInsightDetailPage from '@/pages/spending/AiInsightDetailPage';
 import AiInsightsListPage from '@/pages/spending/AiInsightsListPage';
@@ -38,6 +40,7 @@ import type React from 'react';
 import { useState } from 'react';
 import { Redirect, Route, Switch } from 'react-router';
 import ProtectedRoute from './ProtectedRoute';
+import SignedInRedirect from './SignedInRedirect';
 import { ROUTES } from './routes.constants';
 
 const ProfileRoutes: React.FC = () => {
@@ -116,6 +119,9 @@ const SettingsRoutes: React.FC = () => {
       <ProtectedRoute path={ROUTES.SETTINGS} exact={true}>
         <SettingsPage />
       </ProtectedRoute>
+      <ProtectedRoute path={ROUTES.SETTINGS_ASSISTANTS} exact={true}>
+        <ConnectedAssistantsPage />
+      </ProtectedRoute>
     </Switch>
   );
 };
@@ -168,7 +174,7 @@ const AppRoutes: React.FC = () => {
             path={ROUTES.ROOT}
             render={() => {
               return isAuthenticated ? (
-                <Redirect to={ROUTES.SPENDING} />
+                <SignedInRedirect key={ROUTES.SPENDING} to={ROUTES.SPENDING} />
               ) : (
                 <Redirect to={ROUTES.START} />
               );
@@ -180,35 +186,55 @@ const AppRoutes: React.FC = () => {
           <Route
             path={ROUTES.START}
             render={() => {
-              return !isAuthenticated ? <StartPage /> : <Redirect to={ROUTES.SPENDING} />;
+              return !isAuthenticated ? (
+                <StartPage />
+              ) : (
+                <SignedInRedirect key={ROUTES.SPENDING} to={ROUTES.SPENDING} />
+              );
             }}
             exact={true}
           />
           <Route
             path={ROUTES.SIGNIN}
             render={() => {
-              return !isAuthenticated ? <SigninPage /> : <Redirect to={ROUTES.ROOT} />;
+              return !isAuthenticated ? (
+                <SigninPage />
+              ) : (
+                <SignedInRedirect key={ROUTES.ROOT} to={ROUTES.ROOT} />
+              );
             }}
             exact={true}
           />
           <Route
             path={ROUTES.SIGNUP}
             render={() => {
-              return !isAuthenticated ? <SignupPage /> : <Redirect to={ROUTES.ROOT} />;
+              return !isAuthenticated ? (
+                <SignupPage />
+              ) : (
+                <SignedInRedirect key={ROUTES.ROOT} to={ROUTES.ROOT} />
+              );
             }}
             exact={true}
           />
           <Route
             path={ROUTES.FORGOTPASSWORD}
             render={() => {
-              return !isAuthenticated ? <ForgotPasswordPage /> : <Redirect to={ROUTES.ROOT} />;
+              return !isAuthenticated ? (
+                <ForgotPasswordPage />
+              ) : (
+                <SignedInRedirect key={ROUTES.ROOT} to={ROUTES.ROOT} />
+              );
             }}
             exact={true}
           />
           <Route
             path={ROUTES.RESETPASSWORD}
             render={() => {
-              return !isAuthenticated ? <ResetPasswordPage /> : <Redirect to={ROUTES.ROOT} />;
+              return !isAuthenticated ? (
+                <ResetPasswordPage />
+              ) : (
+                <SignedInRedirect key={ROUTES.ROOT} to={ROUTES.ROOT} />
+              );
             }}
             exact={true}
           />
@@ -242,6 +268,10 @@ const AppRoutes: React.FC = () => {
             <SubscriptionCancelPage />
           </ProtectedRoute>
 
+          <ProtectedRoute path={ROUTES.CONNECT_AUTHORIZE} exact={true}>
+            <ConnectAuthorizePage />
+          </ProtectedRoute>
+
           <ProtectedRoute path={ROUTES.SETTINGS}>
             <SettingsRoutes />
           </ProtectedRoute>
@@ -251,7 +281,7 @@ const AppRoutes: React.FC = () => {
           </ProtectedRoute>
 
           <Route path={ROUTES.ROOT} exact={true}>
-            <Redirect to={ROUTES.SPENDING} />
+            <SignedInRedirect key={ROUTES.SPENDING} to={ROUTES.SPENDING} />
           </Route>
 
           {/* Catch all - redirect to appropriate route */}
@@ -259,7 +289,7 @@ const AppRoutes: React.FC = () => {
             path={ROUTES.NOT_FOUND}
             render={() => {
               return isAuthenticated ? (
-                <Redirect to={ROUTES.SPENDING} />
+                <SignedInRedirect key={ROUTES.SPENDING} to={ROUTES.SPENDING} />
               ) : (
                 <Redirect to={ROUTES.START} />
               );

@@ -1,5 +1,6 @@
 import { StyledIonCard } from '@/components/ui';
 import { useAppNotifications } from '@/hooks/ui';
+import { peekPostSignInRedirect } from '@/routes/postSignInRedirect';
 import { ROUTES } from '@/routes/routes.constants';
 import AuthPageLayout from '@components/layouts/AuthPageLayout';
 import {
@@ -102,7 +103,11 @@ const SignupPage: React.FC = () => {
 
   const handleGoogleSignIn = async () => {
     try {
-      const userCredential = await signInWithGoogle();
+      // The popup result is lost in a window that an assistant opened. The redirect skips the
+      // welcome step, so only that flow uses it.
+      const userCredential = await signInWithGoogle({
+        redirect: peekPostSignInRedirect() !== null,
+      });
       if (userCredential?.user) {
         // Show welcome step with the user's display name from Google
         setValue('name', userCredential.user.displayName || 'there');

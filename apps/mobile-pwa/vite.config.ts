@@ -69,6 +69,8 @@ export default defineConfig({
         ],
       },
       workbox: {
+        // Firebase Hosting serves the sign-in helper pages here. The app shell must not replace them.
+        navigateFallbackDenylist: [/^\/__\//],
         maximumFileSizeToCacheInBytes: 4 * 1024 * 1024, // Set limit to 4 MiB
         runtimeCaching: [
           {

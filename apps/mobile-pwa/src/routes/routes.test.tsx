@@ -24,6 +24,12 @@ describe('ROUTES constants', () => {
   });
 });
 
+describe('CONNECT_AUTHORIZE route', () => {
+  it('is /connect/authorize', () => {
+    expect(ROUTES.CONNECT_AUTHORIZE).toBe('/connect/authorize');
+  });
+});
+
 describe('Inbox page rendering', () => {
   it('AiInsightsListPage renders when used as the Inbox page component', async () => {
     const AiInsightsListPage = (await import('@/pages/spending/AiInsightsListPage')).default;

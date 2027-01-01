@@ -1,0 +1,16 @@
+{
+  "id": "mcp-server_20261219",
+  "title": "Spendless MCP Server for AI Assistants",
+  "type": "feature",
+  "status": "pending",
+  "created": "2026-12-19T00:00:00.000Z",
+  "updated": "2026-12-19T00:00:00.000Z",
+  "phases": {
+    "total": 3,
+    "completed": 0
+  },
+  "tasks": {
+    "total": 19,
+    "completed": 0
+  }
+}
