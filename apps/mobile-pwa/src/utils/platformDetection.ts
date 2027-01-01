@@ -20,6 +20,13 @@ export function isAndroid(): boolean {
 }
 
 /**
+ * Detects the sign-in window of the Gemini Windows app
+ */
+export function isGeminiWindowsApp(): boolean {
+  return /geminiwindowsapp/i.test(window.navigator.userAgent);
+}
+
+/**
  * Detects if the app is currently running in standalone mode
  * Works on both iOS and Android PWAs
  */

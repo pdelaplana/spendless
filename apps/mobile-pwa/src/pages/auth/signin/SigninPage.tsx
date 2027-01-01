@@ -3,6 +3,7 @@ import InputFormField from '@/components/forms/fields/InputFormField';
 import { ActionButton, Gap } from '@/components/shared';
 import { StyledIonCard } from '@/components/ui';
 import { ROUTES } from '@/routes/routes.constants';
+import { isGeminiWindowsApp } from '@/utils/platformDetection';
 import AuthPageLayout from '@components/layouts/AuthPageLayout';
 import {
   IonBackButton,
@@ -215,6 +216,12 @@ const SigninPage: React.FC = () => {
               <Divider>
                 <span>or</span>
               </Divider>
+
+              {isGeminiWindowsApp() && (
+                <IonItem>
+                  <IonNote role='note'>{t('auth.geminiAppHint')}</IonNote>
+                </IonItem>
+              )}
 
               <IonItem>
                 <IonLabel>
