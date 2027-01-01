@@ -1,3 +1,62 @@
+# [1.18.0](https://github.com/pdelaplana/spendless/compare/v1.17.3...v1.18.0) (2027-01-01)
+
+
+### Bug Fixes
+
+* **ci:** Check MCP variables before any deploy ([078e749](https://github.com/pdelaplana/spendless/commit/078e749a2eeb0dc2fad395033770ed774dad5427))
+* **ci:** Keep the assistant address empty when the variable is unset ([1c706df](https://github.com/pdelaplana/spendless/commit/1c706df946cf6224a5201bf3b7d28f47964b4269))
+* **ci:** Pass MCP_ICON_URL through the step environment ([408485a](https://github.com/pdelaplana/spendless/commit/408485a33bddef2f82cd98bdc39922fc7e2c9146))
+* **ci:** Run pull request checks on Node 22 ([1e53d83](https://github.com/pdelaplana/spendless/commit/1e53d8303483697f1efdfb71476fc6fb2802b787))
+* install firebase-tools CLI in website deploy workflow ([b4565c8](https://github.com/pdelaplana/spendless/commit/b4565c8a44cc1f1fcf6c5ee4f2d0daac1ee7f9db))
+* **mcp:** Accept an OAuth state of up to 4096 characters ([523908b](https://github.com/pdelaplana/spendless/commit/523908bf2a4f532927638ce2712b25b94d040073))
+* **mcp:** Add per-client limits and cap instances ([9540489](https://github.com/pdelaplana/spendless/commit/9540489d1cceb669e48f9e8f8b80f8fa98d16cce))
+* **mcp:** Cache client metadata documents ([fd70acb](https://github.com/pdelaplana/spendless/commit/fd70acb41ad46dff56e184fbb5969b02a023cd13))
+* **mcp:** Cap client metadata fetches globally ([a573451](https://github.com/pdelaplana/spendless/commit/a5734518df44159aa3aba842caa8fbce9c27ba5a))
+* **mcp:** Check per-address limit before global limit ([05a04e0](https://github.com/pdelaplana/spendless/commit/05a04e089ef489540900f92b297ef7122652f1d2))
+* **mcp:** Count global rate limits after validation ([73a87c9](https://github.com/pdelaplana/spendless/commit/73a87c9164153fc5bffdd39a21569570b707f178))
+* **mcp:** Deploy MCP hosting after functions ([e52113d](https://github.com/pdelaplana/spendless/commit/e52113d218c769abe4d5e73ebd0868b51e22cb79))
+* **mcp:** Filter by wallet name across many periods ([2f1947c](https://github.com/pdelaplana/spendless/commit/2f1947cdb94356a734d60009909b4063796146a8))
+* **mcp:** Harden client metadata fetch against SSRF ([612d32a](https://github.com/pdelaplana/spendless/commit/612d32a27e6490f4b0de68ded440b11077dd8cc4))
+* **mcp:** Harden tools after final review ([4822678](https://github.com/pdelaplana/spendless/commit/48226784620abe33680ed580ab32b68220e2e184))
+* **mcp:** Harden update_expense edge cases ([0d0891f](https://github.com/pdelaplana/spendless/commit/0d0891f636e55f13c92318a36d5df5416250a9fe))
+* **mcp:** Let a deploy name a Google-hosted icon and put it first ([30b974d](https://github.com/pdelaplana/spendless/commit/30b974d59c0c8001d7970d049ccaf3bedf26a634))
+* **mcp:** Make expense listing tolerant of old data ([ec99770](https://github.com/pdelaplana/spendless/commit/ec997708aed576c07f4bfea4464ba3c9d92e73f9))
+* **mcp:** Merge expense pages in Firestore order ([f6fd151](https://github.com/pdelaplana/spendless/commit/f6fd15124c1c4650a2a8ed8e17e8beaa6659bafc))
+* **mcp:** Remove per-client rate limit bucket ([8ec6392](https://github.com/pdelaplana/spendless/commit/8ec639255ad253d9e8db39496b24c40abeade4f8))
+* **mcp:** Report saved expense when balance update fails ([00acb1d](https://github.com/pdelaplana/spendless/commit/00acb1d9b03caabaa79884d10984812251f12707))
+* **mcp:** Run the SDK app on Express 5 in tests ([2d14f79](https://github.com/pdelaplana/spendless/commit/2d14f79b3f98486e21bd8b6446a4ad98c7cb6644))
+* **mcp:** Store date-only expenses on the user's local day ([928ed9b](https://github.com/pdelaplana/spendless/commit/928ed9bae94c5021e91820b68eb7ee416f3c509c))
+* **mcp:** Tighten OAuth metadata and error reporting ([c90d348](https://github.com/pdelaplana/spendless/commit/c90d3482cdb2021df74fcef4558abbb367c287ee))
+* **mcp:** Tighten OAuth route errors and rate limits ([468cd85](https://github.com/pdelaplana/spendless/commit/468cd85cb59780236b7cc4d03a3657667764da1c))
+* **mcp:** Tolerate legacy expense documents ([2204253](https://github.com/pdelaplana/spendless/commit/22042539675f58817df011b845da8163b55c3d65))
+* **pwa:** Harden assistant approval page ([b2bdfa0](https://github.com/pdelaplana/spendless/commit/b2bdfa055ab6132740d4ad2b4dc92d4516af6357))
+* **pwa:** Make the redirect host prominent on the approval page ([9ade511](https://github.com/pdelaplana/spendless/commit/9ade511dedf6566de65771376d97bb5910b37b36))
+* **pwa:** Use a redirect for Google sign-in in the connect flow ([85d698a](https://github.com/pdelaplana/spendless/commit/85d698a25b7061d4459f5e80ab6279ff54ae88aa))
+* **pwa:** Use the Google redirect for every sign-in on the app's own host ([58474e5](https://github.com/pdelaplana/spendless/commit/58474e524571e339c00e62748633854848760b03))
+
+
+### Features
+
+* **functions:** Remove assistant connections on account deletion ([27d4f8e](https://github.com/pdelaplana/spendless/commit/27d4f8e0058cb0b0da6313ce1784fd9462e59277))
+* **mcp:** Add add_expense tool ([d15f911](https://github.com/pdelaplana/spendless/commit/d15f9119b565dba2644d19c6c445ed788f972f2a))
+* **mcp:** Add add_expenses tool ([71a8e3f](https://github.com/pdelaplana/spendless/commit/71a8e3fe8608d8967534b3d872ee13bc73b340b2))
+* **mcp:** Add an icon to the MCP server ([afc3b8f](https://github.com/pdelaplana/spendless/commit/afc3b8f3cfe2c79c58ecbeb3f27ba5273c5e8433))
+* **mcp:** Add approval callables ([e1abc42](https://github.com/pdelaplana/spendless/commit/e1abc42a27bfb6af6e91356a8462c3298a4ef573))
+* **mcp:** Add connection list and revoke callables ([2499cab](https://github.com/pdelaplana/spendless/commit/2499cab9bd92775e9e127e25bc7468124babd938))
+* **mcp:** Add get_progress tool ([45cb2ca](https://github.com/pdelaplana/spendless/commit/45cb2ca73e04bead4c3a6db9222e2ffa24c4593b))
+* **mcp:** Add list_expenses and list_tags tools ([a705c58](https://github.com/pdelaplana/spendless/commit/a705c589ad192cbb15216360edc6db00ba310d5c))
+* **mcp:** Add MCP endpoint with bearer auth ([d4cb5e4](https://github.com/pdelaplana/spendless/commit/d4cb5e45917ef433cec27fd318ef3504d281486b))
+* **mcp:** Add OAuth authorization routes ([0715690](https://github.com/pdelaplana/spendless/commit/0715690a4fca8b8a9318e183415ee3dce0f41d41))
+* **mcp:** Add OAuth authorization store ([d663f4d](https://github.com/pdelaplana/spendless/commit/d663f4dddd55b48c771d892c77b497aeae71cc09))
+* **mcp:** Add OAuth client identification ([013c98b](https://github.com/pdelaplana/spendless/commit/013c98b3c1443d20f08cb035d1240c89929a5c7c))
+* **mcp:** Add OAuth token primitives ([573004d](https://github.com/pdelaplana/spendless/commit/573004d6d97f543f6af3383a43c325712f8f4f8b))
+* **mcp:** Add server instructions and tool rate limit ([a4423c2](https://github.com/pdelaplana/spendless/commit/a4423c23612fa730a9d76f89da9a2d86fed670b4))
+* **mcp:** Add update_expense tool ([ea65ee3](https://github.com/pdelaplana/spendless/commit/ea65ee3ca023b46c050203e8ecd18e4395164e52))
+* **mcp:** Add user context and wallet resolution ([5eb630b](https://github.com/pdelaplana/spendless/commit/5eb630b37d28f2cc20eb7abcfcc7dbdfbe28a124))
+* **mcp:** Scaffold MCP functions codebase ([d8092aa](https://github.com/pdelaplana/spendless/commit/d8092aaa40f1c29dccf7ecdddc83369965a8c5cb))
+* **pwa:** Add assistant approval page ([48c86ab](https://github.com/pdelaplana/spendless/commit/48c86abc33ef90d6bb59ae64354bd5985ab88046))
+* **pwa:** Add connected assistants page ([055af77](https://github.com/pdelaplana/spendless/commit/055af77e5cde8488e4ee2d64342c9c9f45ec8c45))
+
 ## [1.17.3](https://github.com/pdelaplana/spendless.ionic.pwa/compare/v1.17.2...v1.17.3) (2026-06-14)
 
 
