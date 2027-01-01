@@ -29,6 +29,10 @@ describe('buildServer', () => {
 });
 
 describe('serverInfo', () => {
+  it('describes the server in one short line', () => {
+    expect(serverInfo().description).toBe('Track expenses, budgets and spending progress');
+  });
+
   it('points the icons at the public MCP address', () => {
     const info = serverInfo();
     expect(info.websiteUrl).toBe('https://app.example.com');

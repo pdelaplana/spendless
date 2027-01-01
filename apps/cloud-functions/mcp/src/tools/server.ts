@@ -11,6 +11,7 @@ import { registerUpdateExpense } from './updateExpense.js';
 export const serverInfo = () => ({
   name: 'spendless',
   title: 'Spendless',
+  description: 'Track expenses, budgets and spending progress',
   version: '1.0.0',
   websiteUrl: appUrl(),
   // Some clients read only the first icon.
