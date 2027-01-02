@@ -39,6 +39,8 @@ export default {
       },
     },
     auth: {
+      geminiAppHint:
+        'Google sign-in does not work in the Gemini app. Sign in with your email and password, or connect Spendless from gemini.google.com in your browser.',
       signout: {
         title: 'Sign out',
         message: 'Are you sure you want to sign out?',

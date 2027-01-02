@@ -32,6 +32,8 @@ export default {
       },
     },
     auth: {
+      geminiAppHint:
+        'O login com o Google não funciona no aplicativo Gemini. Entre com seu e-mail e senha ou conecte o Spendless em gemini.google.com no seu navegador.',
       signout: {
         title: 'Sair',
         message: 'Tem certeza que deseja sair?',
